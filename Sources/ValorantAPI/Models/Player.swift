@@ -69,15 +69,86 @@ public struct Player: Codable, Identifiable {
 		public var playtimeMillis: Int
 		public var abilityCasts: AbilityCasts?
 		
+		public struct DraftedAbilityCast: Codable, Equatable, Hashable, Sendable {
+			public struct DraftedAbilityInfo: Codable, Equatable, Hashable, Sendable {
+				public var id: String
+				public var variant: String?
+				public var level: Int?
+
+				private enum CodingKeys: String, CodingKey {
+					case id = "tempDAI"
+					case variant = "tempAV"
+					case level = "tempAL"
+				}
+
+				public init(id: String, variant: String? = nil, level: Int? = nil) {
+					self.id = id
+					self.variant = variant
+					self.level = level
+				}
+			}
+
+			public var ability: DraftedAbilityInfo
+			public var casts: Int
+
+			/// Returns the drafted ability UUID string when valid (filters empty / `"None"`).
+			public var resolvedID: String? {
+				let trimmed = ability.id.trimmingCharacters(in: .whitespacesAndNewlines)
+				guard !trimmed.isEmpty, trimmed.caseInsensitiveCompare("None") != .orderedSame else {
+					return nil
+				}
+				return trimmed
+			}
+
+			private enum CodingKeys: String, CodingKey {
+				case ability = "tempDAI"
+				case casts = "tempUC"
+			}
+
+			public init(ability: DraftedAbilityInfo, casts: Int) {
+				self.ability = ability
+				self.casts = casts
+			}
+		}
+
 		public struct AbilityCasts: Codable {
 			public var first, second, signature, ultimate: Int
-			
+			public var draftedGrenade: [DraftedAbilityCast]?
+			public var draftedAbility1: [DraftedAbilityCast]?
+			public var draftedAbility2: [DraftedAbilityCast]?
+			public var draftedUltimate: [DraftedAbilityCast]?
+
+			public var hasDraftedAbilities: Bool {
+				[draftedGrenade, draftedAbility1, draftedAbility2, draftedUltimate]
+					.compactMap { $0 }
+					.contains { !$0.isEmpty }
+			}
+
+			public var totalDraftedCasts: Int {
+				[draftedGrenade, draftedAbility1, draftedAbility2, draftedUltimate]
+					.compactMap { $0 }
+					.flatMap { $0 }
+					.reduce(0) { $0 + $1.casts }
+			}
+
+			public var totalStandardCasts: Int {
+				first + second + signature + ultimate
+			}
+
+			public var totalCasts: Int {
+				hasDraftedAbilities ? totalDraftedCasts : totalStandardCasts
+			}
+
 			private enum CodingKeys: String, CodingKey {
 				// this naming makes no sense lmao
 				case first = "grenadeCasts"
 				case second = "ability1Casts"
 				case signature = "ability2Casts"
 				case ultimate = "ultimateCasts"
+				case draftedGrenade = "tempDGC"
+				case draftedAbility1 = "tempDA1C"
+				case draftedAbility2 = "tempDA2C"
+				case draftedUltimate = "tempDUC"
 			}
 		}
 	}
@@ -90,6 +161,14 @@ public struct Player: Codable, Identifiable {
 	
 	public struct BehaviorFactors: Codable {
 		public var afkRounds: Double
+		public var collisions: Double?
+		public var commsRatingRecovery: Double?
+		public var damageParticipationOutgoing: Double?
+		public var friendlyFireIncoming: Double?
+		public var friendlyFireOutgoing: Double?
+		public var mouseMovement: Double?
+		public var selfDamage: Double?
+		public var stayedInSpawnRounds: Double?
 	}
 	
 	public struct Identity: Codable, Identifiable, Equatable {

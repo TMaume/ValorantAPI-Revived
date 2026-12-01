@@ -156,6 +156,8 @@ public struct Team: Identifiable, Codable {
 	public var roundsPlayed, roundsWon: Int
 	public var pointCount: Int
 	public var health: Health?
+	@SpecialOptional(.emptyString)
+	public var mvp: Player.ID?
 	
 	public struct Health: Codable, Hashable {
 		public var starting: Int
@@ -176,6 +178,7 @@ public struct Team: Identifiable, Codable {
 		case roundsWon
 		case pointCount = "numPoints"
 		case health = "tempHI"
+		case mvp
 	}
 }
 
@@ -192,6 +195,8 @@ public struct RoundResult: Codable {
 	public var outcomeCode: String
 	public var ceremony: String
 	public var winningTeam: Team.ID
+	public var winningTeamRole: String? = nil
+	public var firstBloodPlayer: Player.ID? = nil
 	
 	public var playerEconomies: [PlayerEconomy]?
 	public var playerScores: [PlayerScore]?
@@ -383,6 +388,8 @@ private struct APIRoundResult: Decodable {
 	var outcomeCode: String?
 	var ceremony: String?
 	var winningTeam: Team.ID?
+	var winningTeamRole: String?
+	var firstBloodPlayer: String?
 	
 	var playerEconomies: [RoundResult.PlayerEconomy]?
 	var playerScores: [RoundResult.PlayerScore]?
@@ -406,6 +413,13 @@ private struct APIRoundResult: Decodable {
 			outcomeCode: outcomeCode ?? "",
 			ceremony: ceremony ?? "",
 			winningTeam: (winningTeam?.rawID.isEmpty == false ? winningTeam : nil) ?? .neutral,
+			winningTeamRole: winningTeamRole.flatMap { role in
+				let trimmed = role.trimmingCharacters(in: .whitespacesAndNewlines)
+				return (!trimmed.isEmpty && trimmed.caseInsensitiveCompare("None") != .orderedSame) ? trimmed : nil
+			},
+			firstBloodPlayer: firstBloodPlayer.flatMap {
+				Player.ID($0.trimmingCharacters(in: .whitespacesAndNewlines))
+			},
 			playerEconomies: playerEconomies,
 			playerScores: playerScores,
 			playerStats: playerStats ?? [],
@@ -442,6 +456,8 @@ private struct APIRoundResult: Decodable {
 		case outcomeCode = "roundResultCode"
 		case ceremony = "roundCeremony"
 		case winningTeam
+		case winningTeamRole
+		case firstBloodPlayer
 		
 		case playerEconomies
 		case playerScores
