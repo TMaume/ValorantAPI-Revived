@@ -92,8 +92,9 @@ public struct ValorantClient {
 			$0.headers.clientPlatform = Self.encodedPlatformInfo
 		}
 		
-		let maxRateLimitRetries = 2
+		let isIdempotent = NetworkRetryPolicy.isIdempotent(baseRequest)
 		var rateLimitAttempt = 0
+		var transientAttempt = 0
 		var didRefreshToken = false
 		
 		while true {
@@ -104,7 +105,21 @@ public struct ValorantClient {
 				$0.headers.entitlementsToken = creds.entitlementsToken
 			}
 			
-			let response = try await clientStack.send(urlRequest)
+			let response: Protoresponse
+			do {
+				response = try await clientStack.send(urlRequest)
+			} catch {
+				if isIdempotent,
+				   NetworkRetryPolicy.isTransientURLError(error),
+				   transientAttempt < NetworkRetryPolicy.maxTransientRetries {
+					transientAttempt += 1
+					let delay = NetworkRetryPolicy.transientDelay(attempt: transientAttempt)
+					try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+					continue
+				}
+				throw error
+			}
+			
 			let code = response.httpMetadata?.statusCode ?? 0
 			if (200..<300).contains(code) {
 				return try request.decodeResponse(from: response)
@@ -113,14 +128,17 @@ public struct ValorantClient {
 			let apiError = APIError(statusCode: code, response: response)
 			switch apiError {
 			case .rateLimited(let retryAfter):
-				if rateLimitAttempt < maxRateLimitRetries, (retryAfter ?? 0) <= 10 {
+				if rateLimitAttempt < NetworkRetryPolicy.maxRateLimitRetries, (retryAfter ?? 0) <= 10 {
 					rateLimitAttempt += 1
-					let delay: TimeInterval
-					if let retryAfter {
-						delay = min(max(Double(retryAfter), 0.5), 10.0) + Double.random(in: 0.05...0.35)
-					} else {
-						delay = (rateLimitAttempt == 1 ? 1.5 : 3.5) + Double.random(in: 0.1...0.5)
-					}
+					let delay = NetworkRetryPolicy.rateLimitDelay(retryAfter: retryAfter, attempt: rateLimitAttempt)
+					try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+					continue
+				}
+				throw apiError
+			case .badResponseCode(let statusCode, _, _) where (500...599).contains(statusCode):
+				if isIdempotent, transientAttempt < NetworkRetryPolicy.maxTransientRetries {
+					transientAttempt += 1
+					let delay = NetworkRetryPolicy.transientDelay(attempt: transientAttempt)
 					try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
 					continue
 				}
@@ -164,18 +182,67 @@ public struct ValorantClient {
 			}
 		}
 		
+		func sendCleanRequestWithRetries(_ urlRequest: URLRequest) async throws -> Protoresponse {
+			let isIdempotent = NetworkRetryPolicy.isIdempotent(urlRequest)
+			var rateLimitAttempt = 0
+			var transientAttempt = 0
+			while true {
+				try Task.checkCancellation()
+				let response: Protoresponse
+				do {
+					response = try await cleanStack.send(urlRequest)
+				} catch {
+					if isIdempotent,
+					   NetworkRetryPolicy.isTransientURLError(error),
+					   transientAttempt < NetworkRetryPolicy.maxTransientRetries {
+						transientAttempt += 1
+						let delay = NetworkRetryPolicy.transientDelay(attempt: transientAttempt)
+						try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+						continue
+					}
+					throw error
+				}
+				
+				let code = response.httpMetadata?.statusCode ?? 0
+				if code == 429 {
+					let apiError = APIError(statusCode: 429, response: response)
+					if case .rateLimited(let retryAfter) = apiError,
+					   rateLimitAttempt < NetworkRetryPolicy.maxRateLimitRetries,
+					   (retryAfter ?? 0) <= 10 {
+						rateLimitAttempt += 1
+						let delay = NetworkRetryPolicy.rateLimitDelay(retryAfter: retryAfter, attempt: rateLimitAttempt)
+						try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+						continue
+					}
+					return response
+				}
+				if (500...599).contains(code),
+				   isIdempotent,
+				   transientAttempt < NetworkRetryPolicy.maxTransientRetries {
+					transientAttempt += 1
+					let delay = NetworkRetryPolicy.transientDelay(attempt: transientAttempt)
+					try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+					continue
+				}
+				return response
+			}
+		}
+		
 		func sendVariants(with auth: (authorization: String, entitlementsToken: String)) async throws -> Protoresponse {
-			let first = try await cleanStack.send(try makeRequest(auth: auth, includeEntitlements: true))
+			let first = try await sendCleanRequestWithRetries(try makeRequest(auth: auth, includeEntitlements: true))
 			guard first.httpMetadata?.statusCode == 403 else {
 				return first
 			}
-			return try await cleanStack.send(try makeRequest(auth: auth, includeEntitlements: false))
+			return try await sendCleanRequestWithRetries(try makeRequest(auth: auth, includeEntitlements: false))
 		}
 		
 		let webAuth: (authorization: String, entitlementsToken: String)
 		do {
 			webAuth = try await sessionHandler.getPlayerPreferencesAuth(client: .webUnrestricted, forceRefresh: false)
 		} catch {
+			if APISession.isTransientTransportError(error) {
+				throw error
+			}
 			throw PlayerSettingsError.reauthRequired
 		}
 		
@@ -299,5 +366,36 @@ private final actor ClientVersionResolver {
 		struct VersionData: Decodable {
 			let riotClientVersion: String
 		}
+	}
+}
+
+enum NetworkRetryPolicy {
+	static let maxRateLimitRetries = 2
+	static let maxTransientRetries = 2
+	
+	static func isIdempotent(_ request: URLRequest) -> Bool {
+		let method = (request.httpMethod ?? "GET").uppercased()
+		return method == "GET" || method == "HEAD" || method == "OPTIONS"
+	}
+	
+	static func isTransientURLError(_ error: Error) -> Bool {
+		guard let urlError = error as? URLError else { return false }
+		switch urlError.code {
+		case .timedOut, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
+			return true
+		default:
+			return false
+		}
+	}
+	
+	static func rateLimitDelay(retryAfter: Int?, attempt: Int) -> TimeInterval {
+		if let retryAfter {
+			return min(max(Double(retryAfter), 0.5), 10.0) + Double.random(in: 0.05...0.35)
+		}
+		return (attempt == 1 ? 1.5 : 3.5) + Double.random(in: 0.1...0.5)
+	}
+	
+	static func transientDelay(attempt: Int) -> TimeInterval {
+		(attempt == 1 ? 0.5 : 1.5) + Double.random(in: 0.05...0.35)
 	}
 }
