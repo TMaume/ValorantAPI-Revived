@@ -28,26 +28,77 @@ extension AuthClient {
 		request.httpMethod = "GET"
 		request.setValue(Self.riotUserAgent, forHTTPHeaderField: "User-Agent")
 		
-		let (_, response) = try await session.data(for: request)
-		guard
-			let httpResponse = response as? HTTPURLResponse,
-			(300...399).contains(httpResponse.statusCode),
-			let location = httpResponse.value(forHTTPHeaderField: "Location"),
-			let redirectURL = URL(string: location),
-			let token = redirectURL.extractAccessToken()
-		else {
-			throw APIError.sessionExpired(mfaRequired: false)
+		var rateLimitAttempt = 0
+		var transientAttempt = 0
+		
+		while true {
+			try Task.checkCancellation()
+			let data: Data
+			let response: URLResponse
+			do {
+				(data, response) = try await session.data(for: request)
+			} catch {
+				if NetworkRetryPolicy.isTransientURLError(error),
+				   transientAttempt < NetworkRetryPolicy.maxTransientRetries {
+					transientAttempt += 1
+					let delay = NetworkRetryPolicy.transientDelay(attempt: transientAttempt)
+					try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+					continue
+				}
+				throw error
+			}
+			
+			guard let httpResponse = response as? HTTPURLResponse else {
+				throw APIError.sessionExpired(mfaRequired: false)
+			}
+			
+			let statusCode = httpResponse.statusCode
+			if statusCode == 429 {
+				let apiError = APIError(statusCode: 429, response: Protoresponse(body: data, metadata: httpResponse))
+				if case .rateLimited(let retryAfter) = apiError,
+				   rateLimitAttempt < NetworkRetryPolicy.maxRateLimitRetries,
+				   (retryAfter ?? 0) <= 10 {
+					rateLimitAttempt += 1
+					let delay = NetworkRetryPolicy.rateLimitDelay(retryAfter: retryAfter, attempt: rateLimitAttempt)
+					try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+					continue
+				}
+				throw apiError
+			}
+			
+			if (500...599).contains(statusCode) {
+				if transientAttempt < NetworkRetryPolicy.maxTransientRetries {
+					transientAttempt += 1
+					let delay = NetworkRetryPolicy.transientDelay(attempt: transientAttempt)
+					try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+					continue
+				}
+				throw APIError(statusCode: statusCode, response: Protoresponse(body: data, metadata: httpResponse))
+			}
+			
+			guard
+				(300...399).contains(statusCode),
+				let location = httpResponse.value(forHTTPHeaderField: "Location"),
+				let redirectURL = URL(string: location),
+				let token = redirectURL.extractAccessToken()
+			else {
+				throw APIError.sessionExpired(mfaRequired: false)
+			}
+			return token
 		}
-		return token
 	}
 	
 	func getRiotClientAccessTokenFromCookies() async throws -> AccessToken {
-		if
-			let cookiesResponse = try? await send(CookiesRequest()),
-			cookiesResponse.type == .response,
-			let token = cookiesResponse.response?.parameters.uri.extractAccessToken()
-		{
-			return token
+		do {
+			let cookiesResponse = try await send(CookiesRequest())
+			if cookiesResponse.type == .response,
+			   let token = cookiesResponse.response?.parameters.uri.extractAccessToken() {
+				return token
+			}
+		} catch {
+			if APISession.isTransientTransportError(error) {
+				throw error
+			}
 		}
 		return try await getAccessTokenFromCookies(url: Self.riotClientAuthorizeURL)
 	}
@@ -131,7 +182,7 @@ extension AuthClient {
 			assert(response.error == nil)
 			guard let body = response.response
 			else { throw AuthHandlingError.missingResponseBody }
-			return body.extractAccessToken()
+			return try body.extractAccessToken()
 		}
 	}
 	
@@ -227,9 +278,12 @@ private struct AuthResponse: Decodable {
 		var mode: String // fragment
 		var parameters: Parameters
 		
-		func extractAccessToken() -> AccessToken {
+		func extractAccessToken() throws -> AccessToken {
 			assert(mode == "fragment")
-			return parameters.uri.extractAccessToken()!
+			guard let token = parameters.uri.extractAccessToken() else {
+				throw AuthHandlingError.invalidTokenURL(parameters.uri)
+			}
+			return token
 		}
 		
 		struct Parameters: Decodable {

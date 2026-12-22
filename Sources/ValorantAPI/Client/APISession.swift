@@ -157,6 +157,35 @@ extension APISession {
 		self.cookies = client.cookies().map(Cookie.init)
 	}
 	
+	static func isTransientTransportError(_ error: Error) -> Bool {
+		if error is CancellationError || error is URLError {
+			return true
+		}
+		if case APIError.rateLimited = error {
+			return true
+		}
+		if case let APIError.badResponseCode(code, _, _) = error, (500...599).contains(code) {
+			return true
+		}
+		return false
+	}
+	
+	mutating func mergeCookies(_ incoming: [Cookie]) {
+		guard !incoming.isEmpty else { return }
+		var merged = cookies
+		for cookie in incoming {
+			let key = (cookie.httpCookie.name, cookie.httpCookie.domain, cookie.httpCookie.path)
+			if let index = merged.firstIndex(where: {
+				($0.httpCookie.name, $0.httpCookie.domain, $0.httpCookie.path) == key
+			}) {
+				merged[index] = cookie
+			} else {
+				merged.append(cookie)
+			}
+		}
+		cookies = merged
+	}
+	
 	mutating func refreshAccessToken(multifactorHandler: MultifactorHandler?) async throws {
 		var client = await AuthClient()
 		defer { client.invalidate() }
@@ -165,9 +194,15 @@ extension APISession {
 		do {
 			accessToken = try await client.getAccessTokenFromCookies()
 		} catch {
-			if let fallbackToken = try? await client.getRiotClientAccessTokenFromCookies() {
-				accessToken = fallbackToken
-			} else {
+			if Self.isTransientTransportError(error) {
+				throw error
+			}
+			do {
+				accessToken = try await client.getRiotClientAccessTokenFromCookies()
+			} catch let fallbackError {
+				if Self.isTransientTransportError(fallbackError) {
+					throw fallbackError
+				}
 				guard !credentials.username.isEmpty, !credentials.password.isEmpty, let multifactorHandler else {
 					throw APIError.sessionExpired(mfaRequired: false)
 				}
@@ -179,6 +214,6 @@ extension APISession {
 		
 		client.accessToken = accessToken
 		entitlementsToken = try await client.getEntitlementsToken()
-		cookies = client.cookies().map(Cookie.init)
+		mergeCookies(client.cookies().map(Cookie.init))
 	}
 }

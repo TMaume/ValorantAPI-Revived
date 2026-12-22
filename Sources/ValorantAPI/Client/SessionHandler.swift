@@ -19,8 +19,8 @@ final actor SessionHandler {
 	let sessionSubject = PassthroughSubject<APISession, Never>()
 	var reauthBehavior: ValorantClient.ReauthBehavior = .noReauth
 	
-	private var isResumingSession = false
-	private var waitingForSession: [CheckedContinuation<Void, Error>] = []
+	private var inFlightRefreshTask: Task<Void, Error>?
+	private var waitingForSession: [UUID: CheckedContinuation<Void, Error>] = [:]
 	private var playerPreferencesAuth: (client: PlayerPreferencesClient, accessToken: AccessToken, entitlementsToken: String)?
 	private var inFlightPlayerPreferencesAuth: [PlayerPreferencesClient: Task<(authorization: String, entitlementsToken: String), Error>] = [:]
 	private var cachedChatPASToken: CachedPASToken?
@@ -62,6 +62,11 @@ final actor SessionHandler {
 	) async throws -> (authorization: String, entitlementsToken: String) {
 		defer { inFlightPlayerPreferencesAuth[client] = nil }
 		
+		if let refreshTask = inFlightRefreshTask {
+			_ = try? await refreshTask.value
+			try Task.checkCancellation()
+		}
+		
 		var authClient = await AuthClient()
 		defer { authClient.invalidate() }
 		authClient.setCookies(session.cookies.map(\.httpCookie))
@@ -69,9 +74,12 @@ final actor SessionHandler {
 		let token: AccessToken
 		switch client {
 		case .webUnrestricted:
-			if let webToken = try? await authClient.getAccessTokenFromCookies() {
-				token = webToken
-			} else {
+			do {
+				token = try await authClient.getAccessTokenFromCookies()
+			} catch {
+				if APISession.isTransientTransportError(error) {
+					throw error
+				}
 				token = try await authClient.getRiotClientAccessTokenFromCookies()
 			}
 		case .riotClient:
@@ -82,7 +90,7 @@ final actor SessionHandler {
 		let entitlements = try await authClient.getEntitlementsToken()
 		let updatedCookies = authClient.cookies()
 		if !updatedCookies.isEmpty {
-			session.cookies = updatedCookies.map(Cookie.init)
+			session.mergeCookies(updatedCookies.map(Cookie.init))
 		}
 		
 		playerPreferencesAuth = (client, token, entitlements)
@@ -228,17 +236,46 @@ final actor SessionHandler {
 	}
 	
 	private func waitOrRefreshSession() async throws {
-		let id = UUID()
-		if isResumingSession {
-			print(id, "waiting for resumption…")
-			try await withCheckedThrowingContinuation {
-				waitingForSession.append($0)
+		try Task.checkCancellation()
+		let waiterID = UUID()
+		if inFlightRefreshTask == nil {
+			print(waiterID, "resuming session")
+			inFlightRefreshTask = Task<Void, Error> {
+				try await self.performRefreshAccessToken()
 			}
-			print(id, "waiting complete!")
 		} else {
-			print(id, "resuming session")
-			try await refreshAccessToken()
-			print(id, "session resumed!")
+			print(waiterID, "waiting for resumption…")
+		}
+		
+		try await withTaskCancellationHandler {
+			try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+				if Task.isCancelled {
+					continuation.resume(throwing: CancellationError())
+					return
+				}
+				if inFlightRefreshTask == nil {
+					continuation.resume()
+					return
+				}
+				waitingForSession[waiterID] = continuation
+			}
+		} onCancel: {
+			Task { await self.cancelWaiter(id: waiterID) }
+		}
+		print(waiterID, "session resumption complete!")
+	}
+	
+	private func cancelWaiter(id: UUID) {
+		if let continuation = waitingForSession.removeValue(forKey: id) {
+			continuation.resume(throwing: CancellationError())
+		}
+	}
+	
+	private func drainWaiters(result: Result<Void, Error>) {
+		let waiters = waitingForSession
+		waitingForSession.removeAll()
+		for continuation in waiters.values {
+			continuation.resume(with: result)
 		}
 	}
 	
@@ -263,33 +300,45 @@ final actor SessionHandler {
 		}
 	}
 	
-	private func refreshAccessToken() async throws {
-		assert(!isResumingSession)
-		isResumingSession = true
+	private func performRefreshAccessToken() async throws {
 		defer {
-			isResumingSession = false
-			waitingForSession = []
+			inFlightRefreshTask = nil
+		}
+		
+		// Serialize with any in-flight player-preferences cookie refresh before snapshotting cookies
+		let pendingPrefs = Array(inFlightPlayerPreferencesAuth.values)
+		for task in pendingPrefs {
+			_ = try? await task.value
 		}
 		
 		do {
-			do {
-				session = try await session <- {
-					try await $0.refreshAccessToken(multifactorHandler: multifactorHandler())
-				}
-				session.hasExpired = false
-				cachedChatPASToken = nil
-				playerPreferencesAuth = nil
-				
-				waitingForSession.forEach { $0.resume() }
-			} catch {
-				waitingForSession.forEach { $0.resume(throwing: error) }
-				throw error
-			}
+			var refreshed = session
+			try await refreshed.refreshAccessToken(multifactorHandler: multifactorHandler())
+			
+			session.accessToken = refreshed.accessToken
+			session.entitlementsToken = refreshed.entitlementsToken
+			session.mergeCookies(refreshed.cookies)
+			session.hasExpired = false
+			cachedChatPASToken = nil
+			playerPreferencesAuth = nil
+			
+			drainWaiters(result: .success(()))
+		} catch is CancellationError {
+			let cancellation = CancellationError()
+			drainWaiters(result: .failure(cancellation))
+			throw cancellation
+		} catch let error where APISession.isTransientTransportError(error) {
+			drainWaiters(result: .failure(error))
+			throw error
 		} catch APIError.sessionExpired(let mfaRequired) {
 			session.hasExpired = true
-			throw APIError.sessionExpired(mfaRequired: mfaRequired)
+			let expired = APIError.sessionExpired(mfaRequired: mfaRequired)
+			drainWaiters(result: .failure(expired))
+			throw expired
 		} catch {
-			throw APIError.sessionResumptionFailure(error)
+			let failure = APIError.sessionResumptionFailure(error)
+			drainWaiters(result: .failure(failure))
+			throw failure
 		}
 	}
 }
