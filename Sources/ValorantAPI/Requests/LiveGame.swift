@@ -28,6 +28,16 @@ extension ValorantClient {
 		))
 	}
 	
+	/// Gets the equipped loadouts for all players in a running match.
+	public func getLiveGameLoadouts(_ matchID: Match.ID) async throws -> [LivePlayerLoadout] {
+		try await send(LiveMatchLoadoutsRequest(matchID: matchID, inPregame: false)).loadouts
+	}
+	
+	/// Gets the equipped loadouts for all ally players in pregame (agent select).
+	public func getPregameLoadouts(_ matchID: Match.ID) async throws -> [LivePlayerLoadout] {
+		try await send(LiveMatchLoadoutsRequest(matchID: matchID, inPregame: true)).loadouts
+	}
+	
 	/// Selects or locks in an agent.
 	public func pickAgent(
 		_ agentID: Agent.ID, in matchID: Match.ID,
@@ -79,6 +89,17 @@ private struct LiveMatchInfoRequest<Response: Decodable>: GetJSONRequest, LiveGa
 	var path: String {
 		"/\(inPregame ? "pregame" : "core-game")/v1/matches/\(matchID)"
 	}
+}
+
+private struct LiveMatchLoadoutsRequest: GetJSONRequest, LiveGameRequest {
+	var matchID: Match.ID
+	var inPregame: Bool
+	
+	var path: String {
+		"/\(inPregame ? "pregame" : "core-game")/v1/matches/\(matchID)/loadouts"
+	}
+	
+	typealias Response = LiveGameLoadoutsResponse
 }
 
 private struct PickAgentRequest: GetJSONRequest, LiveGameRequest {
