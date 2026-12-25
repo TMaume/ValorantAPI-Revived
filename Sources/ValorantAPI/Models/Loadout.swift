@@ -100,9 +100,9 @@ public struct Loadout: Equatable, Codable {
 		let container = try decoder.container(keyedBy: CodingKeys.self)
 		subject = try container.decode(User.ID.self, forKey: .subject)
 		version = try container.decode(Int.self, forKey: .version)
-		isIncognito = try container.decode(Bool.self, forKey: .isIncognito)
+		isIncognito = try container.decodeIfPresent(Bool.self, forKey: .isIncognito) ?? false
 		identity = try container.decode(Identity.self, forKey: .identity)
-		guns = try container.decode([Gun].self, forKey: .guns)
+		guns = try container.decodeIfPresent([Gun].self, forKey: .guns) ?? []
 		if let active = try container.decodeIfPresent([Expression].self, forKey: .expressions) {
 			expressions = active
 		} else if let legacySprays = try container.decodeIfPresent([EquippedSpray].self, forKey: .legacySprays) {
@@ -156,7 +156,11 @@ public struct Loadout: Equatable, Codable {
 			
 			let nested = try decoder.singleValueContainer()
 			skin = try nested.decode(Skin.self)
-			buddy = container.allKeys.contains(.buddyID) ? try nested.decode(Buddy.self) : nil
+			if let rawBuddyID = try container.decodeIfPresent(String.self, forKey: .buddyID), !rawBuddyID.isEmpty {
+				buddy = try nested.decode(Buddy.self)
+			} else {
+				buddy = nil
+			}
 		}
 		
 		public func encode(to encoder: Encoder) throws {

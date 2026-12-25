@@ -14,8 +14,8 @@ public struct MatchDetails: Codable, Identifiable {
 	public init(from decoder: Decoder) throws {
 		let container = try decoder.container(keyedBy: CodingKeys.self)
 		matchInfo = try container.decodeValue(forKey: .matchInfo)
-		players = try container.decodeValue(forKey: .players)
-		teams = try container.decodeValue(forKey: .teams)
+		players = try container.decodeIfPresent([Player].self, forKey: .players) ?? []
+		teams = try container.decodeIfPresent([Team].self, forKey: .teams) ?? []
 		roundResults = (try container.decodeIfPresent([_RoundResult].self, forKey: .roundResults) ?? [])
 			.map(\.result)
 		kills = try container.decodeIfPresent([Kill].self, forKey: .kills) ?? []
@@ -241,6 +241,18 @@ public struct RoundResult: Codable {
 		public var wasPenalized: Bool
 		public var stayedInSpawn: Bool
 		
+		public init(from decoder: Decoder) throws {
+			let container = try decoder.container(keyedBy: CodingKeys.self)
+			subject = try container.decode(Player.ID.self, forKey: .subject)
+			kills = try container.decodeIfPresent([Kill].self, forKey: .kills) ?? []
+			damageDealt = try container.decodeIfPresent([Damage].self, forKey: .damageDealt) ?? []
+			combatScore = try container.decodeIfPresent(Int.self, forKey: .combatScore) ?? 0
+			economy = try container.decode(PlayerEconomy.self, forKey: .economy)
+			wasAFK = try container.decodeIfPresent(Bool.self, forKey: .wasAFK) ?? false
+			wasPenalized = try container.decodeIfPresent(Bool.self, forKey: .wasPenalized) ?? false
+			stayedInSpawn = try container.decodeIfPresent(Bool.self, forKey: .stayedInSpawn) ?? false
+		}
+		
 		private enum CodingKeys: String, CodingKey {
 			case subject
 			
@@ -311,6 +323,22 @@ public struct Kill: Codable {
 	public var playerLocations: [PlayerLocation]
 	public var finishingDamage: Damage
 	
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		round = try container.decodeIfPresent(Int.self, forKey: .round)
+		roundTimeMillis = try container.decode(Int.self, forKey: .roundTimeMillis)
+		gameTimeMillis = try container.decode(Int.self, forKey: .gameTimeMillis)
+		_killer = try container.decodeIfPresent(
+			SpecialOptional<EmptyStringOptionalStrategy, Player.ID>.self,
+			forKey: .killer
+		) ?? .init(.emptyString, wrappedValue: nil)
+		victim = try container.decode(Player.ID.self, forKey: .victim)
+		assistants = try container.decodeIfPresent([Player.ID].self, forKey: .assistants) ?? []
+		victimPosition = try container.decode(Position.self, forKey: .victimPosition)
+		playerLocations = try container.decodeIfPresent([PlayerLocation].self, forKey: .playerLocations) ?? []
+		finishingDamage = try container.decode(Damage.self, forKey: .finishingDamage)
+	}
+	
 	private enum CodingKeys: String, CodingKey {
 		case round
 		case roundTimeMillis = "roundTime"
@@ -374,7 +402,7 @@ private struct _RoundResult: Decodable {
 		let container = try decoder.singleValueContainer()
 		if decoder.isDecodingFromRiot {
 			result = try container.decode(APIRoundResult.self)
-				.makeModel(in: container)
+				.makeModel()
 		} else {
 			result = try container.decode(RoundResult.self)
 		}
@@ -406,7 +434,7 @@ private struct APIRoundResult: Decodable {
 	var defusePlayerLocations: [PlayerLocation]?
 	var defuser: Player.ID?
 	
-	func makeModel(in container: SingleValueDecodingContainer) throws -> RoundResult {
+	func makeModel() -> RoundResult {
 		.init(
 			number: number,
 			outcome: outcome,
@@ -424,25 +452,19 @@ private struct APIRoundResult: Decodable {
 			playerScores: playerScores,
 			playerStats: playerStats ?? [],
 			plantSite: (plantSite?.isEmpty == false) ? plantSite : nil,
-			plant: try planter.map {
-				try .init(
+			plant: planter.map {
+				.init(
 					roundTimeMillis: plantTimeMillis ?? 0,
 					position: plantLocation ?? .init(x: 0, y: 0),
-					playerLocations: plantPlayerLocations ??? DecodingError.dataCorruptedError(
-						in: container,
-						debugDescription: "planter is present without plantPlayerLocations"
-					),
+					playerLocations: plantPlayerLocations ?? [],
 					actor: $0
 				)
 			},
-			defusal: try defuser.map {
-				try .init(
+			defusal: defuser.map {
+				.init(
 					roundTimeMillis: defuseTimeMillis ?? 0,
 					position: defuseLocation ?? .init(x: 0, y: 0),
-					playerLocations: defusePlayerLocations ??? DecodingError.dataCorruptedError(
-						in: container,
-						debugDescription: "defuser is present without defusePlayerLocations"
-					),
+					playerLocations: defusePlayerLocations ?? [],
 					actor: $0
 				)
 			}

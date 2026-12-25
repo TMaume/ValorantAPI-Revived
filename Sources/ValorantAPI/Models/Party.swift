@@ -28,11 +28,11 @@ public struct Party: Identifiable, Codable, Equatable {
 		id = try container.decode(ID.self, forKey: .id)
 		mucName = try container.decodeIfPresent(String.self, forKey: .mucName)
 		clientVersion = try container.decodeIfPresent(String.self, forKey: .clientVersion)
-		members = try container.decode([Member].self, forKey: .members)
+		members = try container.decodeIfPresent([Member].self, forKey: .members) ?? []
 		state = try container.decode(State.self, forKey: .state)
-		accessibility = try container.decode(Accessibility.self, forKey: .accessibility)
+		accessibility = try container.decodeIfPresent(Accessibility.self, forKey: .accessibility) ?? .closed
 		eligibleQueues = try container.decodeIfPresent([QueueID].self, forKey: .eligibleQueues)
-		queueEntryTime = try container.decode(Date.self, forKey: .queueEntryTime)
+		queueEntryTime = try container.decodeIfPresent(Date.self, forKey: .queueEntryTime) ?? .distantPast
 		matchmakingData = try container.decode(MatchmakingData.self, forKey: .matchmakingData)
 		inviteCode = try container.decodeIfPresent(String.self, forKey: .inviteCode) ?? ""
 		invites = try container.decodeIfPresent([Invite].self, forKey: .invites) ?? []
@@ -88,7 +88,7 @@ public struct Party: Identifiable, Codable, Equatable {
 			let container = try decoder.container(keyedBy: CodingKeys.self)
 			id = try container.decode(Player.ID.self, forKey: .id)
 			identity = try container.decode(Player.Identity.self, forKey: .identity)
-			isReady = try container.decode(Bool.self, forKey: .isReady)
+			isReady = try container.decodeIfPresent(Bool.self, forKey: .isReady) ?? false
 			_isOwner = try container.decodeIfPresent(Bool.self, forKey: ._isOwner)
 			isModerator = try container.decodeIfPresent(Bool.self, forKey: .isModerator) ?? false
 			pings = try container.decodeIfPresent([ServerPing].self, forKey: .pings) ?? []
@@ -115,16 +115,22 @@ public struct Party: Identifiable, Codable, Equatable {
 		}
 	}
 	
-	public enum Accessibility: String, Codable {
-		case open = "OPEN"
-		case closed = "CLOSED"
+	public struct Accessibility: SimpleRawWrapper {
+		public static let open = Self("OPEN")
+		public static let closed = Self("CLOSED")
+		
+		public var rawValue: String
+		
+		public init(_ rawValue: String) {
+			self.rawValue = rawValue
+		}
 	}
 	
 	public struct MatchmakingData: Codable, Equatable {
 		public var queueID: QueueID
 		public var preferredGamePods: [String]
-		/// RR penalty for skill disparity in Competitive
-		public var rrPenalty: Double // TODO: is this actually an int?
+		/// RR penalty for skill disparity in Competitive (stored as `Double` to accept both integer and fractional JSON values).
+		public var rrPenalty: Double
 		
 		public init(from decoder: Decoder) throws {
 			let container = try decoder.container(keyedBy: CodingKeys.self)

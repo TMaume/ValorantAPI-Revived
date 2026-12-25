@@ -153,6 +153,11 @@ public extension ItemType.ID {
 struct APIInventory: Decodable {
 	fileprivate var collectionsByType: [ItemCollection]
 	
+	init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		collectionsByType = try container.decodeIfPresent([ItemCollection].self, forKey: .collectionsByType) ?? []
+	}
+	
 	private enum CodingKeys: String, CodingKey {
 		case collectionsByType = "EntitlementsByTypes"
 	}
@@ -161,6 +166,12 @@ struct APIInventory: Decodable {
 private struct ItemCollection: Decodable {
 	var id: ItemType.ID
 	var items: [Item]
+	
+	init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		id = try container.decode(ItemType.ID.self, forKey: .id)
+		items = try container.decodeIfPresent([Item].self, forKey: .items) ?? []
+	}
 	
 	private enum CodingKeys: String, CodingKey {
 		case id = "ItemTypeID"

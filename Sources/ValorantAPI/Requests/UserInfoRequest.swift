@@ -23,6 +23,13 @@ private struct UserInfoRequest: JSONJSONRequest, GameDataRequest {
 		var id: String // empty for users who have never played valorant
 		var name, tag: String
 		
+		init(from decoder: Decoder) throws {
+			let container = try decoder.container(keyedBy: CodingKeys.self)
+			id = try container.decodeIfPresent(String.self, forKey: .id) ?? ""
+			name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+			tag = try container.decodeIfPresent(String.self, forKey: .tag) ?? ""
+		}
+		
 		private enum CodingKeys: String, CodingKey {
 			case id = "Subject"
 			case name = "GameName"

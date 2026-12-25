@@ -48,6 +48,11 @@ struct StoreOffersRequest: GetJSONRequest, GameDataRequest {
 		var offers: [StoreOffer]
 		// technically also contains "upgrade currency offers"
 		
+		init(from decoder: Decoder) throws {
+			let container = try decoder.container(keyedBy: CodingKeys.self)
+			offers = try container.decodeIfPresent([StoreOffer].self, forKey: .offers) ?? []
+		}
+		
 		private enum CodingKeys: String, CodingKey {
 			case offers = "Offers"
 		}
@@ -70,6 +75,11 @@ public struct Storefront: Codable {
 	public struct FeaturedBundle: Codable {
 		public var bundles: [StoreBundle]
 		
+		public init(from decoder: Decoder) throws {
+			let container = try decoder.container(keyedBy: CodingKeys.self)
+			bundles = try container.decodeIfPresent([StoreBundle].self, forKey: .bundles) ?? []
+		}
+		
 		private enum CodingKeys: String, CodingKey {
 			case bundles = "Bundles"
 		}
@@ -78,6 +88,12 @@ public struct Storefront: Codable {
 	public struct DailySkinStore: Codable {
 		public var offers: [StoreOffer]
 		public var remainingDuration: TimeInterval
+		
+		public init(from decoder: Decoder) throws {
+			let container = try decoder.container(keyedBy: CodingKeys.self)
+			offers = try container.decodeIfPresent([StoreOffer].self, forKey: .offers) ?? []
+			remainingDuration = try container.decode(TimeInterval.self, forKey: .remainingDuration)
+		}
 		
 		private enum CodingKeys: String, CodingKey {
 			case offers = "SingleItemStoreOffers"
@@ -109,6 +125,12 @@ public struct Storefront: Codable {
 	public struct NightMarket: Codable {
 		public var offers: [Offer]
 		public var remainingDuration: TimeInterval
+		
+		public init(from decoder: Decoder) throws {
+			let container = try decoder.container(keyedBy: CodingKeys.self)
+			offers = try container.decodeIfPresent([Offer].self, forKey: .offers) ?? []
+			remainingDuration = try container.decode(TimeInterval.self, forKey: .remainingDuration)
+		}
 		
 		private enum CodingKeys: String, CodingKey {
 			case offers = "BonusStoreOffers"
@@ -248,6 +270,14 @@ public struct StoreWallet: Codable {
 	
 	public subscript(id: Currency.ID) -> Int {
 		balances[id] ?? 0
+	}
+	
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		_balances = try container.decodeIfPresent(
+			StringKeyedDictionary<Currency.ID, Int>.self,
+			forKey: .balances
+		) ?? .init(wrappedValue: [:])
 	}
 	
 	private enum CodingKeys: String, CodingKey {

@@ -46,6 +46,13 @@ private struct CompetitiveUpdatesRequest: GetJSONRequest, GameDataRequest {
 		var subject: Player.ID
 		var matches: [CompetitiveUpdate]
 		
+		init(from decoder: Decoder) throws {
+			let container = try decoder.container(keyedBy: CodingKeys.self)
+			version = try container.decode(Int.self, forKey: .version)
+			subject = try container.decode(Player.ID.self, forKey: .subject)
+			matches = try container.decodeIfPresent([CompetitiveUpdate].self, forKey: .matches) ?? []
+		}
+		
 		private enum CodingKeys: String, CodingKey {
 			case version = "Version"
 			case subject = "Subject"

@@ -38,6 +38,12 @@ private struct MatchHistoryRequest: GetJSONRequest, GameDataRequest {
 		var subject: UUID
 		var history: [MatchHistoryEntry]
 		
+		init(from decoder: Decoder) throws {
+			let container = try decoder.container(keyedBy: CodingKeys.self)
+			subject = try container.decode(UUID.self, forKey: .subject)
+			history = try container.decodeIfPresent([MatchHistoryEntry].self, forKey: .history) ?? []
+		}
+		
 		private enum CodingKeys: String, CodingKey {
 			case subject = "Subject"
 			case history = "History"
