@@ -1,7 +1,7 @@
 import Foundation
 import HandyOperators
 
-public struct APISession: Codable {
+public struct APISession: Codable, Sendable {
 	public let credentials: Credentials
 	var accessToken: AccessToken
 	var entitlementsToken: String

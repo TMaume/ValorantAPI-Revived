@@ -2,7 +2,7 @@ import Foundation
 import HandyOperators
 import ErgonomicCodable
 
-public struct MatchDetails: Codable, Identifiable {
+public struct MatchDetails: Codable, Identifiable, Sendable {
 	public var matchInfo: MatchInfo
 	public var players: [Player]
 	public var teams: [Team]
@@ -86,7 +86,7 @@ extension MatchDetails {
 		}
 	}
 	
-	public struct RoundStructure {
+	public struct RoundStructure: Sendable {
 		public var roundsPerHalf: Int
 		public var hasEqualOvertime = false
 		
@@ -111,7 +111,8 @@ public protocol BasicMatchInfo {
 	var isRanked: Bool { get }
 }
 
-public struct MatchInfo: Codable, Identifiable, BasicMatchInfo {
+// @SpecialOptional from ErgonomicCodable is a value wrapper lacking Sendable
+public struct MatchInfo: Codable, Identifiable, BasicMatchInfo, @unchecked Sendable {
 	public var id: Match.ID
 	public var mapID: MapID
 	public var gameVersion: String
@@ -146,7 +147,8 @@ public struct MatchInfo: Codable, Identifiable, BasicMatchInfo {
 	}
 }
 
-public struct Team: Identifiable, Codable {
+// @SpecialOptional from ErgonomicCodable is a value wrapper lacking Sendable
+public struct Team: Identifiable, Codable, @unchecked Sendable {
 	public typealias ID = ObjectID<Self, String>
 	
 	public var id: ID
@@ -159,7 +161,7 @@ public struct Team: Identifiable, Codable {
 	@SpecialOptional(.emptyString)
 	public var mvp: Player.ID?
 	
-	public struct Health: Codable, Hashable {
+	public struct Health: Codable, Hashable, Sendable {
 		public var starting: Int
 		public var ending: Int
 		
@@ -188,7 +190,7 @@ public extension Team.ID {
 	static let neutral = Self("Neutral")!
 }
 
-public struct RoundResult: Codable {
+public struct RoundResult: Codable, Sendable {
 	public var number: Int
 	
 	public var outcome: Outcome
@@ -206,14 +208,15 @@ public struct RoundResult: Codable {
 	public var plant: BombAction?
 	public var defusal: BombAction?
 	
-	public struct BombAction: Codable {
+	public struct BombAction: Codable, Sendable {
 		public var roundTimeMillis: Int
 		public var position: Position
 		public var playerLocations: [PlayerLocation]
 		public var actor: Player.ID
 	}
 	
-	public struct PlayerEconomy: Codable {
+	// @SpecialOptional from ErgonomicCodable is a value wrapper lacking Sendable
+	public struct PlayerEconomy: Codable, @unchecked Sendable {
 		public var subject: Player.ID?
 		public var spent, remaining: Int
 		public var loadoutValue: Int
@@ -224,12 +227,12 @@ public struct RoundResult: Codable {
 		// no info on sidearms unfortunately
 	}
 	
-	public struct PlayerScore: Codable {
+	public struct PlayerScore: Codable, Sendable {
 		public var subject: Player.ID
 		public var score: Int
 	}
 	
-	public struct PlayerStats: Codable {
+	public struct PlayerStats: Codable, Sendable {
 		public var subject: Player.ID
 		
 		public var kills: [Kill]
@@ -255,7 +258,7 @@ public struct RoundResult: Codable {
 			case stayedInSpawn
 		}
 		
-		public struct Damage: Codable {
+		public struct Damage: Codable, Sendable {
 			public var receiver: Player.ID
 			public var damage: Int
 			public var headshots: Int
@@ -280,7 +283,7 @@ public struct RoundResult: Codable {
 	}
 }
 
-public struct PlayerLocation: Codable {
+public struct PlayerLocation: Codable, Sendable {
 	public var subject: Player.ID
 	/// in radians
 	public var angle: Double
@@ -293,11 +296,12 @@ public struct PlayerLocation: Codable {
 	}
 }
 
-public struct Position: Codable, Hashable {
+public struct Position: Codable, Hashable, Sendable {
 	public var x, y: Double
 }
 
-public struct Kill: Codable {
+// @SpecialOptional from ErgonomicCodable is a value wrapper lacking Sendable
+public struct Kill: Codable, @unchecked Sendable {
 	public var round: Int?
 	public var roundTimeMillis: Int
 	public var gameTimeMillis: Int
@@ -325,7 +329,7 @@ public struct Kill: Codable {
 		case finishingDamage
 	}
 	
-	public struct Damage: Codable {
+	public struct Damage: Codable, Sendable {
 		public var type: DamageType
 		/// weapon id or ability name/"id", not sure about fall damage
 		public var source: String

@@ -282,7 +282,7 @@ public struct Credentials: Hashable, Codable, Sendable {
 	}
 }
 
-public typealias MultifactorHandler = (MultifactorInfo) async throws -> String
+public typealias MultifactorHandler = @Sendable (MultifactorInfo) async throws -> String
 public struct MultifactorInfo: Decodable, Hashable, Sendable {
 	public var version: String
 	public var codeLength: Int

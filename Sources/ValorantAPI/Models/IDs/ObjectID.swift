@@ -17,6 +17,8 @@ public struct ObjectID<Object, RawID: Hashable>: ObjectIDProtocol {
 	}
 }
 
+extension ObjectID: Sendable where RawID: Sendable {}
+
 extension ObjectID where RawID == LowercaseUUID {
 	public init() {
 		self.init(rawID: .init())

@@ -1,7 +1,8 @@
 import Foundation
 import ErgonomicCodable
 
-public struct CompetitiveUpdate: Codable, Identifiable {
+// @SpecialOptional from ErgonomicCodable is a value wrapper lacking Sendable
+public struct CompetitiveUpdate: Codable, Identifiable, @unchecked Sendable {
 	public var id: Match.ID
 	@SpecialOptional(.emptyString)
 	public var mapID: MapID?

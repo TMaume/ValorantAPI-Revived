@@ -1,7 +1,8 @@
 import Foundation
 import ErgonomicCodable
 
-public struct CareerSummary: Codable, Identifiable {
+// @StringKeyedDictionary from ErgonomicCodable is a value wrapper lacking Sendable
+public struct CareerSummary: Codable, Identifiable, @unchecked Sendable {
 	public var userID: User.ID
 	public var hasFinishedNewPlayerExperience: Bool
 	@StringKeyedDictionary
@@ -27,7 +28,7 @@ public struct CareerSummary: Codable, Identifiable {
 		case isActRankBadgeHidden = "IsActRankBadgeHidden"
 	}
 	
-	public struct QueueInfo: Codable {
+	public struct QueueInfo: Codable, Sendable {
 		public var totalGamesNeededForRating: Int
 		public var totalGamesNeededForLeaderboard: Int
 		/// When a new act starts within the same episode, you need less games to get ranked. This seems to be that number (when applicable & outstanding).
@@ -67,7 +68,7 @@ public struct CareerSummary: Codable, Identifiable {
 		}
 	}
 	
-	public struct SeasonInfo: Codable {
+	public struct SeasonInfo: Codable, Sendable {
 		public var seasonID: Season.ID
 		public var winCount: Int
 		public var winCountIncludingPlacements: Int
@@ -150,7 +151,7 @@ extension CareerSummary {
 	}
 }
 
-public struct RankSnapshot: Comparable {
+public struct RankSnapshot: Comparable, Sendable {
 	public var season: Season.ID
 	public var rank: Int
 	/// The rank, adjusted so immortal to radiant match before and after the introduction of the ascendant rank.

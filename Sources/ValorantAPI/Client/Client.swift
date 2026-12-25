@@ -249,7 +249,7 @@ public struct ValorantClient {
 	}
 	
 	/// what to do when a session has expired
-	public enum ReauthBehavior {
+	public enum ReauthBehavior: Sendable {
 		/// don't try anything, just fail
 		case noReauth
 		/// try to reauthenticate automatically with the stored credentials, failing & sending a non-user-initiated MFA code if that's required

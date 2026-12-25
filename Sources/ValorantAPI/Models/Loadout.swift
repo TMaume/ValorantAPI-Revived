@@ -50,7 +50,7 @@ extension ValorantClient {
 }
 
 extension Loadout {
-	public enum FetchError: Error, LocalizedError {
+	public enum FetchError: Error, LocalizedError, Sendable {
 		/// Thrown for loadouts initialized to the default zeroed-out UUIDs and missing properties.
 		/// If you get this, you've likely signed into the wrong account (or somehow fetched data for the wrong region).
 		case uninitialized(Player.ID)

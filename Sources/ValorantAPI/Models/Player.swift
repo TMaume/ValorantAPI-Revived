@@ -1,6 +1,6 @@
 import Foundation
 
-public struct Player: Codable, Identifiable {
+public struct Player: Codable, Identifiable, Sendable {
 	public var id: User.ID
 	public var gameName: String
 	public var tagLine: String
@@ -62,7 +62,7 @@ public struct Player: Codable, Identifiable {
 		case behaviorFactors
 	}
 	
-	public struct Stats: Codable {
+	public struct Stats: Codable, Sendable {
 		public var score: Int
 		public var roundsPlayed: Int
 		public var kills, deaths, assists: Int
@@ -111,7 +111,7 @@ public struct Player: Codable, Identifiable {
 			}
 		}
 
-		public struct AbilityCasts: Codable {
+		public struct AbilityCasts: Codable, Sendable {
 			public var first, second, signature, ultimate: Int
 			public var draftedGrenade: [DraftedAbilityCast]?
 			public var draftedAbility1: [DraftedAbilityCast]?
@@ -156,13 +156,13 @@ public struct Player: Codable, Identifiable {
 		}
 	}
 	
-	public struct DamageDealt: Codable {
+	public struct DamageDealt: Codable, Sendable {
 		public var round: Int
 		public var receiver: Player.ID
 		public var damage: Int
 	}
 	
-	public struct BehaviorFactors: Codable {
+	public struct BehaviorFactors: Codable, Sendable {
 		public var afkRounds: Double
 		public var collisions: Double?
 		public var commsRatingRecovery: Double?
@@ -174,7 +174,7 @@ public struct Player: Codable, Identifiable {
 		public var stayedInSpawnRounds: Double?
 	}
 	
-	public struct Identity: Codable, Identifiable, Equatable {
+	public struct Identity: Codable, Identifiable, Equatable, Sendable {
 		public var id: Player.ID
 		public var cardID: PlayerCard.ID
 		public var titleID: PlayerTitle.ID
