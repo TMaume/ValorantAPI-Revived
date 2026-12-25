@@ -167,7 +167,7 @@ final actor SessionHandler {
 		while true {
 			try Task.checkCancellation()
 			let accessToken = try await getAccessToken()
-			var request = URLRequest(url: URL(string: "https://riot-geo.pas.si.riotgames.com/pas/v1/service/chat")!)
+			var request = URLRequest(url: BaseURLs.pasChatURL)
 			request.httpMethod = "GET"
 			request.setValue(accessToken.encoded, forHTTPHeaderField: "Authorization")
 			

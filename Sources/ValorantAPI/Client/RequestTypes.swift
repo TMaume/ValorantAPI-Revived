@@ -16,12 +16,12 @@ extension ValorantClient {
 }
 
 protocol ValorantRequest: Request {
-	func baseURL(for location: Location) -> URL
+	func baseURL(for location: Location) throws -> URL
 }
 
 extension ValorantRequest {
 	func urlRequest(for location: Location) throws -> URLRequest {
-		try .init(url: url(relativeTo: baseURL(for: location))) <- configure(_:)
+		try .init(url: url(relativeTo: try baseURL(for: location))) <- configure(_:)
 	}
 }
 
@@ -36,8 +36,8 @@ extension JSONDecodingRequest where Self: ValorantRequest {
 protocol GameDataRequest: ValorantRequest {}
 
 extension GameDataRequest {
-	func baseURL(for location: Location) -> URL {
-		BaseURLs.gameAPI(location: location)
+	func baseURL(for location: Location) throws -> URL {
+		try BaseURLs.gameAPI(location: location)
 	}
 }
 
@@ -45,13 +45,37 @@ enum BaseURLs {
 	static let authAPI = URL(string: "https://auth.riotgames.com")!
 	static let entitlementsAPI = URL(string: "https://entitlements.auth.riotgames.com/api")!
 	static let accountAPI = URL(string: "https://api.account.riotgames.com")!
+	static let pasAPI = URL(string: "https://riot-geo.pas.si.riotgames.com")!
+	static let pasChatURL = URL(string: "https://riot-geo.pas.si.riotgames.com/pas/v1/service/chat")!
+	static let playerPreferencesAPI = URL(string: "https://player-preferences-usw2.pp.sgp.pvp.net")!
 	
-	static func gameAPI(location: Location) -> URL {
-		URL(string: "https://pd.\(location.shard).a.pvp.net")!
+	static func gameAPI(location: Location) throws -> URL {
+		guard let url = URL(string: "https://pd.\(location.shard).a.pvp.net") else {
+			throw InvalidBaseURLError(location: location)
+		}
+		return url
 	}
 	
-	static func liveGameAPI(location: Location) -> URL {
-		URL(string: "https://glz-\(location.region)-1.\(location.shard).a.pvp.net")!
+	static func liveGameAPI(location: Location) throws -> URL {
+		guard let url = URL(string: "https://glz-\(location.region)-1.\(location.shard).a.pvp.net") else {
+			throw InvalidBaseURLError(location: location)
+		}
+		return url
+	}
+	
+	static func sharedConfigAPI(location: Location) throws -> URL {
+		guard let url = URL(string: "https://shared.\(location.shard).a.pvp.net/v1/config/\(location.region)") else {
+			throw InvalidBaseURLError(location: location)
+		}
+		return url
+	}
+}
+
+private struct InvalidBaseURLError: Error, LocalizedError, Sendable {
+	var location: Location
+	
+	var errorDescription: String? {
+		"Invalid Riot API endpoint for region '\(location.region)' and shard '\(location.shard)'."
 	}
 }
 
@@ -62,7 +86,7 @@ extension Decoder {
 }
 
 private extension CodingUserInfoKey {
-	static var isDecodingFromRiot = Self(rawValue: "isDecodingFromRiot")!
+	static let isDecodingFromRiot = Self(rawValue: "isDecodingFromRiot")!
 }
 
 private extension JSONDecoder.DateDecodingStrategy {

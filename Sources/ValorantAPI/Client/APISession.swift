@@ -34,18 +34,17 @@ extension Cookie: Codable {
 		let container = try decoder.singleValueContainer()
 		
 		// backwards compatibility with existing cookies, for now
-		do {
-			let old = try container.decode(OldCookie.self)
-			self.httpCookie = old.httpCookie
+		if let old = try? container.decode(OldCookie.self), let cookie = old.httpCookie {
+			self.httpCookie = cookie
 			return
-		} catch {}
+		}
 		
 		let raw = try container.decode(Data.self)
 		
-		guard let decoded = try NSKeyedUnarchiver.unarchivedObject(ofClasses: [HTTPCookie.self], from: raw) else {
+		guard let decoded = try NSKeyedUnarchiver.unarchivedObject(ofClasses: [HTTPCookie.self], from: raw) as? HTTPCookie else {
 			throw DecodingError.dataCorruptedError(in: container, debugDescription: "invalid cookie data")
 		}
-		self.httpCookie = decoded as! HTTPCookie
+		self.httpCookie = decoded
 	}
 	
 	func encode(to encoder: Encoder) throws {
@@ -70,13 +69,13 @@ extension Cookie: Codable {
 			path = httpCookie.path
 		}
 		
-		var httpCookie: HTTPCookie {
+		var httpCookie: HTTPCookie? {
 			.init(properties: [
 				.name: name,
 				.value: value,
 				.domain: domain,
 				.path: path,
-			])!
+			])
 		}
 	}
 }

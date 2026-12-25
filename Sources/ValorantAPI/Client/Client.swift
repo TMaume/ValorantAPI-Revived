@@ -4,9 +4,13 @@ import Protoquest
 import Combine
 
 public struct ValorantClient {
-	private static let encodedPlatformInfo = try! JSONEncoder()
-		.encode(PlatformInfo.supportedExample)
-		.base64EncodedString()
+	private static let encodedPlatformInfo: String = {
+		if let data = try? requestEncoder.encode(PlatformInfo.supportedExample) {
+			return data.base64EncodedString()
+		}
+		return Data(#"{"platformType":"PC","platformOS":"Windows","platformOSVersion":"10.0.19042.1.256.64bit","platformChipset":"Unknown"}"#.utf8)
+			.base64EncodedString()
+	}()
 	
 	private static let sharedClientSession = URLSession(configuration: .ephemeral <- {
 		$0.httpAdditionalHeaders = ["User-Agent": ""]

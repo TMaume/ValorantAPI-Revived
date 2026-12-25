@@ -27,7 +27,7 @@ private protocol PlayerPreferencesRequest: ValorantRequest {}
 
 extension PlayerPreferencesRequest {
 	func baseURL(for location: Location) -> URL {
-		URL(string: "https://player-preferences-usw2.pp.sgp.pvp.net")!
+		BaseURLs.playerPreferencesAPI
 	}
 }
 

@@ -32,22 +32,14 @@ public struct Inventory: Codable {
 	}
 	
 	init(_ raw: APIInventory) {
-		let collections = Dictionary(
-			uniqueKeysWithValues: raw.collectionsByType
-				.map { ($0.id, $0) }
+		let itemsByType = Dictionary(
+			raw.collectionsByType.map { ($0.id, $0.items) },
+			uniquingKeysWith: +
 		)
 		
 		func collectItems<ID>(_ type: ItemType.ID) -> Set<ID>
 		where ID: ObjectIDProtocol, ID.RawID == LowercaseUUID {
-			Set(collections[type]?.items.lazy.map(\.id).map(ID.init(rawID:)) ?? [])
-		}
-		
-		func collectItems<Item: InventoryItem>() -> Set<Item.ID> {
-			let ids = collections[Item.typeID]?.items
-				.lazy
-				.map(\.id)
-				.map(Item.ID.init(rawID:))
-			return ids.map(Set.init) ?? []
+			Set(itemsByType[type]?.lazy.map(\.id).map(ID.init(rawID:)) ?? [])
 		}
 		
 		purchasedAgents = collectItems(.agents)
@@ -57,26 +49,26 @@ public struct Inventory: Codable {
 		skinChromas = collectItems(.skinChromas)
 		sprays = collectItems(.sprays)
 		contracts = collectItems(.contracts)
-		buddies = collections[.buddies]?.items.lazy.map(Buddy.init)
+		buddies = itemsByType[.buddies]?.lazy.compactMap(Buddy.init)
 			.reduce(into: [:]) { $0[$1.level, default: []].append($1.instance) }
 			?? [:]
 		totems = collectItems(.totems).union(Self.starterTotems).subtracting([.none])
 		
-		assert(purchasedAgents.intersection(Self.starterAgents).isEmpty)
 		agents = purchasedAgents.union(Self.starterAgents)
 	}
 	
 	public func owns<Item: InventoryItem>(_ itemID: Item.ID) -> Bool {
 		self[keyPath: Item.ownedItems].contains(itemID)
 	}
-	 
+	
 	private struct Buddy {
 		var level: Weapon.Buddy.Level.ID
 		var instance: Weapon.Buddy.Instance.ID
 		
-		init(_ item: ItemCollection.Item) {
+		init?(_ item: ItemCollection.Item) {
+			guard let instanceID = item.instanceID else { return nil }
 			level = .init(rawID: item.id)
-			instance = .init(rawID: item.instanceID!)
+			instance = .init(rawID: instanceID)
 		}
 	}
 }

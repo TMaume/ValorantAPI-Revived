@@ -1,7 +1,7 @@
 import Foundation
 
 public struct LowercaseUUID: Hashable, Codable, LosslessStringConvertible, Sendable {
-	public static let stupidNullID = Self(UUID(uuidString: "00000000-0000-0000-0000-000000000000")!)
+	public static let stupidNullID = Self(UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)))
 	
 	var uuid: UUID
 	
@@ -18,7 +18,6 @@ public struct LowercaseUUID: Hashable, Codable, LosslessStringConvertible, Senda
 	}
 	
 	public init?(_ description: String) {
-		assert(description.lowercased() == description)
 		guard let uuid = UUID(uuidString: description) else { return nil }
 		self.init(uuid)
 	}

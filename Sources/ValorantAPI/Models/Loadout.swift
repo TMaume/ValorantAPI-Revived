@@ -106,7 +106,10 @@ public struct Loadout: Equatable, Codable {
 		if let active = try container.decodeIfPresent([Expression].self, forKey: .expressions) {
 			expressions = active
 		} else if let legacySprays = try container.decodeIfPresent([EquippedSpray].self, forKey: .legacySprays) {
-			let bySlot = Dictionary(uniqueKeysWithValues: legacySprays.map { ($0.slot, $0.spray) })
+			let bySlot = Dictionary(
+				legacySprays.map { ($0.slot, $0.spray) },
+				uniquingKeysWith: { _, latest in latest }
+			)
 			expressions = Spray.Slot.ID.inCCWOrder.compactMap { slot in
 				guard let spray = bySlot[slot] else { return nil }
 				return Expression(typeID: .sprays, assetID: spray.rawID)
@@ -332,7 +335,10 @@ public struct UpdatableLoadout: Equatable, Codable {
 		subject = loadout.subject
 		isIncognito = loadout.isIncognito
 		identity = loadout.identity
-		guns = .init(uniqueKeysWithValues: loadout.guns.map { ($0.id, $0) })
+		guns = Dictionary(
+			loadout.guns.map { ($0.id, $0) },
+			uniquingKeysWith: { _, latest in latest }
+		)
 		expressions = Dictionary(
 			uniqueKeysWithValues: loadout.expressions
 				.prefix(4)

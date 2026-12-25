@@ -28,15 +28,16 @@ struct AuthClient {
 	}
 	
 	func cookies() -> [HTTPCookie] {
-		urlSession.configuration.httpCookieStorage!.cookies ?? []
+		urlSession.configuration.httpCookieStorage?.cookies ?? []
 	}
 	
 	func setCookies(_ cookies: [HTTPCookie]) {
-		cookies.forEach(urlSession.configuration.httpCookieStorage!.setCookie(_:))
+		guard let storage = urlSession.configuration.httpCookieStorage else { return }
+		cookies.forEach(storage.setCookie(_:))
 	}
 	
 	func clearCookies() {
-		urlSession.configuration.httpCookieStorage!.removeCookies(since: .distantPast)
+		urlSession.configuration.httpCookieStorage?.removeCookies(since: .distantPast)
 	}
 	
 	func addHeaders(to rawRequest: inout URLRequest) async {

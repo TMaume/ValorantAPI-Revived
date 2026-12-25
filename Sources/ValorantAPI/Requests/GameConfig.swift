@@ -11,8 +11,8 @@ extension ValorantClient {
 }
 
 private struct GameConfigRequest: GetJSONRequest, ValorantRequest {
-	func baseURL(for location: Location) -> URL {
-		.init(string: "https://shared.\(location.shard).a.pvp.net/v1/config/\(location.region)")!
+	func baseURL(for location: Location) throws -> URL {
+		try BaseURLs.sharedConfigAPI(location: location)
 	}
 	
 	struct Response: Decodable {

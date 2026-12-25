@@ -179,7 +179,6 @@ extension AuthClient {
 			))
 			return try await handleAuthResponse(newResponse, loginBehavior: loginBehavior)
 		case .response:
-			assert(response.error == nil)
 			guard let body = response.response
 			else { throw AuthHandlingError.missingResponseBody }
 			return try body.extractAccessToken()
@@ -279,7 +278,6 @@ private struct AuthResponse: Decodable {
 		var parameters: Parameters
 		
 		func extractAccessToken() throws -> AccessToken {
-			assert(mode == "fragment")
 			guard let token = parameters.uri.extractAccessToken() else {
 				throw AuthHandlingError.invalidTokenURL(parameters.uri)
 			}
@@ -341,7 +339,7 @@ private struct UserInfoRequest: GetJSONRequest, AuthRequest {
 
 private struct PASRequest: JSONJSONRequest, Encodable, AuthRequest {
 	var baseURLOverride: URL? {
-		.init(string: "https://riot-geo.pas.si.riotgames.com")!
+		BaseURLs.pasAPI
 	}
 	
 	var httpMethod: String { "PUT" }

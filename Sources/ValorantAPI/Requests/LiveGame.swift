@@ -134,7 +134,7 @@ private struct QuitPregameMatchRequest: StatusCodeRequest, LiveGameRequest {
 protocol LiveGameRequest: ValorantRequest {}
 
 extension LiveGameRequest {
-	func baseURL(for location: Location) -> URL {
-		BaseURLs.liveGameAPI(location: location)
+	func baseURL(for location: Location) throws -> URL {
+		try BaseURLs.liveGameAPI(location: location)
 	}
 }

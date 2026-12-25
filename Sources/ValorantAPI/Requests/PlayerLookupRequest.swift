@@ -146,7 +146,7 @@ extension ValorantClient {
 						group.cancelAll()
 						return ((loc, matchID), nil, nil, nil)
 					case .empty(let loc):
-						if bestEmptyIndex == nil || offset < bestEmptyIndex! {
+						if bestEmptyIndex.map({ offset < $0 }) ?? true {
 							bestEmptyIndex = offset
 							bestEmptyLocation = loc
 						}
