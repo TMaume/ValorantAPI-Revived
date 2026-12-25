@@ -135,6 +135,21 @@ public struct CareerSummary: Codable, Identifiable {
 	}
 }
 
+extension CareerSummary {
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		userID = try container.decode(User.ID.self, forKey: .userID)
+		hasFinishedNewPlayerExperience = try container.decodeIfPresent(Bool.self, forKey: .hasFinishedNewPlayerExperience) ?? false
+		_infoByQueue = try container.decodeIfPresent(
+			StringKeyedDictionary<QueueID, QueueInfo>.self,
+			forKey: .infoByQueue
+		) ?? .init(wrappedValue: [:])
+		latestUpdate = try container.decodeIfPresent(CompetitiveUpdate.self, forKey: .latestUpdate)
+		isAnonymizedOnLeaderboard = try container.decodeIfPresent(Bool.self, forKey: .isAnonymizedOnLeaderboard) ?? false
+		isActRankBadgeHidden = try container.decodeIfPresent(Bool.self, forKey: .isActRankBadgeHidden) ?? false
+	}
+}
+
 public struct RankSnapshot: Comparable {
 	public var season: Season.ID
 	public var rank: Int

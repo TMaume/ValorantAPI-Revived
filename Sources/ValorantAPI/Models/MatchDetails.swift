@@ -241,18 +241,6 @@ public struct RoundResult: Codable {
 		public var wasPenalized: Bool
 		public var stayedInSpawn: Bool
 		
-		public init(from decoder: Decoder) throws {
-			let container = try decoder.container(keyedBy: CodingKeys.self)
-			subject = try container.decode(Player.ID.self, forKey: .subject)
-			kills = try container.decodeIfPresent([Kill].self, forKey: .kills) ?? []
-			damageDealt = try container.decodeIfPresent([Damage].self, forKey: .damageDealt) ?? []
-			combatScore = try container.decodeIfPresent(Int.self, forKey: .combatScore) ?? 0
-			economy = try container.decode(PlayerEconomy.self, forKey: .economy)
-			wasAFK = try container.decodeIfPresent(Bool.self, forKey: .wasAFK) ?? false
-			wasPenalized = try container.decodeIfPresent(Bool.self, forKey: .wasPenalized) ?? false
-			stayedInSpawn = try container.decodeIfPresent(Bool.self, forKey: .stayedInSpawn) ?? false
-		}
-		
 		private enum CodingKeys: String, CodingKey {
 			case subject
 			
@@ -322,22 +310,6 @@ public struct Kill: Codable {
 	public var victimPosition: Position
 	public var playerLocations: [PlayerLocation]
 	public var finishingDamage: Damage
-	
-	public init(from decoder: Decoder) throws {
-		let container = try decoder.container(keyedBy: CodingKeys.self)
-		round = try container.decodeIfPresent(Int.self, forKey: .round)
-		roundTimeMillis = try container.decode(Int.self, forKey: .roundTimeMillis)
-		gameTimeMillis = try container.decode(Int.self, forKey: .gameTimeMillis)
-		_killer = try container.decodeIfPresent(
-			SpecialOptional<EmptyStringOptionalStrategy, Player.ID>.self,
-			forKey: .killer
-		) ?? .init(.emptyString, wrappedValue: nil)
-		victim = try container.decode(Player.ID.self, forKey: .victim)
-		assistants = try container.decodeIfPresent([Player.ID].self, forKey: .assistants) ?? []
-		victimPosition = try container.decode(Position.self, forKey: .victimPosition)
-		playerLocations = try container.decodeIfPresent([PlayerLocation].self, forKey: .playerLocations) ?? []
-		finishingDamage = try container.decode(Damage.self, forKey: .finishingDamage)
-	}
 	
 	private enum CodingKeys: String, CodingKey {
 		case round
@@ -495,5 +467,55 @@ private struct APIRoundResult: Decodable {
 		case defuseLocation
 		case defusePlayerLocations
 		case defuser = "bombDefuser"
+	}
+}
+
+extension RoundResult.PlayerEconomy {
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		subject = try container.decodeIfPresent(Player.ID.self, forKey: .subject)
+		spent = try container.decodeIfPresent(Int.self, forKey: .spent) ?? 0
+		remaining = try container.decodeIfPresent(Int.self, forKey: .remaining) ?? 0
+		loadoutValue = try container.decodeIfPresent(Int.self, forKey: .loadoutValue) ?? 0
+		_weapon = try container.decodeIfPresent(
+			SpecialOptional<EmptyStringOptionalStrategy, Weapon.ID>.self,
+			forKey: .weapon
+		) ?? .init(.emptyString, wrappedValue: nil)
+		_armor = try container.decodeIfPresent(
+			SpecialOptional<EmptyStringOptionalStrategy, Armor.ID>.self,
+			forKey: .armor
+		) ?? .init(.emptyString, wrappedValue: nil)
+	}
+}
+
+extension RoundResult.PlayerStats {
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		subject = try container.decode(Player.ID.self, forKey: .subject)
+		kills = try container.decodeIfPresent([Kill].self, forKey: .kills) ?? []
+		damageDealt = try container.decodeIfPresent([Damage].self, forKey: .damageDealt) ?? []
+		combatScore = try container.decodeIfPresent(Int.self, forKey: .combatScore) ?? 0
+		economy = try container.decode(RoundResult.PlayerEconomy.self, forKey: .economy)
+		wasAFK = try container.decodeIfPresent(Bool.self, forKey: .wasAFK) ?? false
+		wasPenalized = try container.decodeIfPresent(Bool.self, forKey: .wasPenalized) ?? false
+		stayedInSpawn = try container.decodeIfPresent(Bool.self, forKey: .stayedInSpawn) ?? false
+	}
+}
+
+extension Kill {
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		round = try container.decodeIfPresent(Int.self, forKey: .round)
+		roundTimeMillis = try container.decode(Int.self, forKey: .roundTimeMillis)
+		gameTimeMillis = try container.decode(Int.self, forKey: .gameTimeMillis)
+		_killer = try container.decodeIfPresent(
+			SpecialOptional<EmptyStringOptionalStrategy, Player.ID>.self,
+			forKey: .killer
+		) ?? .init(.emptyString, wrappedValue: nil)
+		victim = try container.decode(Player.ID.self, forKey: .victim)
+		assistants = try container.decodeIfPresent([Player.ID].self, forKey: .assistants) ?? []
+		victimPosition = try container.decode(Position.self, forKey: .victimPosition)
+		playerLocations = try container.decodeIfPresent([PlayerLocation].self, forKey: .playerLocations) ?? []
+		finishingDamage = try container.decode(Damage.self, forKey: .finishingDamage)
 	}
 }

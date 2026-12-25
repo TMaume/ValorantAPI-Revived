@@ -102,3 +102,20 @@ public struct LiveGameInfo: Codable, BasicMatchInfo {
 		}
 	}
 }
+
+extension LiveGameInfo {
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		id = try container.decode(Match.ID.self, forKey: .id)
+		players = try container.decodeIfPresent([PlayerInfo].self, forKey: .players) ?? []
+		state = try container.decode(State.self, forKey: .state)
+		mapID = try container.decode(MapID.self, forKey: .mapID)
+		modeID = try container.decode(GameMode.ID.self, forKey: .modeID)
+		provisioningFlowID = try container.decode(ProvisioningFlow.ID.self, forKey: .provisioningFlowID)
+		matchmakingData = try container.decodeIfPresent(MatchmakingData.self, forKey: .matchmakingData)
+		isReconnectable = try container.decodeIfPresent(Bool.self, forKey: .isReconnectable) ?? false
+		gamePodID = try container.decodeIfPresent(String.self, forKey: .gamePodID)
+		allMUCName = try container.decodeIfPresent(String.self, forKey: .allMUCName)
+		teamMUCName = try container.decodeIfPresent(String.self, forKey: .teamMUCName)
+	}
+}

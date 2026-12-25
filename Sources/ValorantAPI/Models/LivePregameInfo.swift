@@ -114,3 +114,35 @@ public struct LivePregameInfo: Codable, Identifiable, BasicMatchInfo {
 		}
 	}
 }
+
+extension LivePregameInfo {
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		id = try container.decode(Match.ID.self, forKey: .id)
+		team = try container.decode(TeamInfo.self, forKey: .team)
+		observers = try container.decodeIfPresent([PlayerInfo].self, forKey: .observers) ?? []
+		coaches = try container.decodeIfPresent([PlayerInfo].self, forKey: .coaches) ?? []
+		enemyTeamSize = try container.decodeIfPresent(Int.self, forKey: .enemyTeamSize) ?? 0
+		enemyTeamLockCount = try container.decodeIfPresent(Int.self, forKey: .enemyTeamLockCount) ?? 0
+		state = try container.decode(State.self, forKey: .state)
+		mapID = try container.decode(MapID.self, forKey: .mapID)
+		modeID = try container.decode(GameMode.ID.self, forKey: .modeID)
+		_queueID = try container.decodeIfPresent(
+			SpecialOptional<EmptyStringOptionalStrategy, QueueID>.self,
+			forKey: .queueID
+		) ?? .init(.emptyString, wrappedValue: nil)
+		provisioningFlowID = try container.decode(ProvisioningFlow.ID.self, forKey: .provisioningFlowID)
+		isRanked = try container.decodeIfPresent(Bool.self, forKey: .isRanked) ?? false
+		nanosecondsRemainingInPhase = try container.decodeIfPresent(Int.self, forKey: .nanosecondsRemainingInPhase) ?? 0
+		gamePodID = try container.decodeIfPresent(String.self, forKey: .gamePodID)
+		mucName = try container.decodeIfPresent(String.self, forKey: .mucName)
+	}
+}
+
+extension LivePregameInfo.TeamInfo {
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		id = try container.decode(Team.ID.self, forKey: .id)
+		players = try container.decodeIfPresent([LivePregameInfo.PlayerInfo].self, forKey: .players) ?? []
+	}
+}

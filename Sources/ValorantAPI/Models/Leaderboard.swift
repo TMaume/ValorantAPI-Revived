@@ -90,3 +90,18 @@ public struct Leaderboard: Codable {
 		public var startingIndex: Int
 	}
 }
+
+extension Leaderboard {
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		seasonID = try container.decode(Season.ID.self, forKey: .seasonID)
+		totalPlayers = try container.decodeIfPresent(Int.self, forKey: .totalPlayers) ?? 0
+		tierDetails = try container.decodeIfPresent([String: TierDetail].self, forKey: .tierDetails)
+		players = try container.decodeIfPresent([Entry].self, forKey: .players) ?? []
+		startIndex = try container.decodeIfPresent(Int.self, forKey: .startIndex) ?? 0
+		query = try container.decodeIfPresent(String.self, forKey: .query)
+		immortalStartingPage = try container.decodeIfPresent(Int.self, forKey: .immortalStartingPage)
+		immortalStartingIndex = try container.decodeIfPresent(Int.self, forKey: .immortalStartingIndex)
+		topTierRRThreshold = try container.decodeIfPresent(Int.self, forKey: .topTierRRThreshold)
+	}
+}

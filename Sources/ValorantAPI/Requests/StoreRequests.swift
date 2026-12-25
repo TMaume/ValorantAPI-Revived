@@ -75,11 +75,6 @@ public struct Storefront: Codable {
 	public struct FeaturedBundle: Codable {
 		public var bundles: [StoreBundle]
 		
-		public init(from decoder: Decoder) throws {
-			let container = try decoder.container(keyedBy: CodingKeys.self)
-			bundles = try container.decodeIfPresent([StoreBundle].self, forKey: .bundles) ?? []
-		}
-		
 		private enum CodingKeys: String, CodingKey {
 			case bundles = "Bundles"
 		}
@@ -88,12 +83,6 @@ public struct Storefront: Codable {
 	public struct DailySkinStore: Codable {
 		public var offers: [StoreOffer]
 		public var remainingDuration: TimeInterval
-		
-		public init(from decoder: Decoder) throws {
-			let container = try decoder.container(keyedBy: CodingKeys.self)
-			offers = try container.decodeIfPresent([StoreOffer].self, forKey: .offers) ?? []
-			remainingDuration = try container.decode(TimeInterval.self, forKey: .remainingDuration)
-		}
 		
 		private enum CodingKeys: String, CodingKey {
 			case offers = "SingleItemStoreOffers"
@@ -125,12 +114,6 @@ public struct Storefront: Codable {
 	public struct NightMarket: Codable {
 		public var offers: [Offer]
 		public var remainingDuration: TimeInterval
-		
-		public init(from decoder: Decoder) throws {
-			let container = try decoder.container(keyedBy: CodingKeys.self)
-			offers = try container.decodeIfPresent([Offer].self, forKey: .offers) ?? []
-			remainingDuration = try container.decode(TimeInterval.self, forKey: .remainingDuration)
-		}
 		
 		private enum CodingKeys: String, CodingKey {
 			case offers = "BonusStoreOffers"
@@ -272,16 +255,81 @@ public struct StoreWallet: Codable {
 		balances[id] ?? 0
 	}
 	
+	private enum CodingKeys: String, CodingKey {
+		case balances = "Balances"
+	}
+}
+
+extension Storefront.FeaturedBundle {
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		bundles = try container.decodeIfPresent([StoreBundle].self, forKey: .bundles) ?? []
+	}
+}
+
+extension Storefront.DailySkinStore {
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		offers = try container.decodeIfPresent([StoreOffer].self, forKey: .offers) ?? []
+		remainingDuration = try container.decode(TimeInterval.self, forKey: .remainingDuration)
+	}
+}
+
+extension Storefront.NightMarket {
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		offers = try container.decodeIfPresent([Offer].self, forKey: .offers) ?? []
+		remainingDuration = try container.decode(TimeInterval.self, forKey: .remainingDuration)
+	}
+}
+
+extension Storefront.NightMarket.Offer {
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		id = try container.decode(ObjectID<Self, LowercaseUUID>.self, forKey: .id)
+		offer = try container.decode(StoreOffer.self, forKey: .offer)
+		discountPercent = try container.decode(Int.self, forKey: .discountPercent)
+		_discountedCosts = try container.decodeIfPresent(
+			StringKeyedDictionary<Currency.ID, Int>.self,
+			forKey: .discountedCosts
+		) ?? .init(wrappedValue: [:])
+		isSeen = try container.decodeIfPresent(Bool.self, forKey: .isSeen) ?? false
+	}
+}
+
+extension StoreBundle {
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		id = try container.decode(ObjectID<Self, LowercaseUUID>.self, forKey: .id)
+		assetID = try container.decode(Asset.ID.self, forKey: .assetID)
+		currencyID = try container.decode(Currency.ID.self, forKey: .currencyID)
+		remainingDuration = try container.decode(TimeInterval.self, forKey: .remainingDuration)
+		isWholesaleOnly = try container.decodeIfPresent(Bool.self, forKey: .isWholesaleOnly) ?? false
+		items = try container.decodeIfPresent([Item].self, forKey: .items) ?? []
+	}
+}
+
+extension StoreOffer {
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		id = try container.decode(ObjectID<Self, LowercaseUUID>.self, forKey: .id)
+		isDirectPurchase = try container.decodeIfPresent(Bool.self, forKey: .isDirectPurchase) ?? false
+		startDate = try container.decode(Date.self, forKey: .startDate)
+		_cost = try container.decodeIfPresent(
+			StringKeyedDictionary<Currency.ID, Int>.self,
+			forKey: .cost
+		) ?? .init(wrappedValue: [:])
+		rewards = try container.decodeIfPresent([Reward].self, forKey: .rewards) ?? []
+	}
+}
+
+extension StoreWallet {
 	public init(from decoder: Decoder) throws {
 		let container = try decoder.container(keyedBy: CodingKeys.self)
 		_balances = try container.decodeIfPresent(
 			StringKeyedDictionary<Currency.ID, Int>.self,
 			forKey: .balances
 		) ?? .init(wrappedValue: [:])
-	}
-	
-	private enum CodingKeys: String, CodingKey {
-		case balances = "Balances"
 	}
 }
 

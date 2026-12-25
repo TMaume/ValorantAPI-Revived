@@ -26,7 +26,7 @@ public struct Favorites: Equatable, Codable {
 	public init(from decoder: Decoder) throws {
 		let container = try decoder.container(keyedBy: CodingKeys.self)
 		self.subject = try container.decode(User.ID.self, forKey: .subject)
-		let content = try container.decode([String: FavoriteEntry].self, forKey: .favoritedContent)
+		let content = try container.decodeIfPresent([String: FavoriteEntry].self, forKey: .favoritedContent) ?? [:]
 		self.favoritedContent = content
 		self.cachedItemIDs = Self.buildItemIDs(from: content)
 	}

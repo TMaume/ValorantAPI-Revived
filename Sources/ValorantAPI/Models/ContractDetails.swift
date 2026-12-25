@@ -25,10 +25,10 @@ public struct ContractDetails: Equatable, Codable {
 	
 	public init(from decoder: Decoder) throws {
 		let container = try decoder.container(keyedBy: CodingKeys.self)
-		contracts = try container.decode([Contract].self, forKey: .contracts)
+		contracts = try container.decodeIfPresent([Contract].self, forKey: .contracts) ?? []
 		activeSpecialContract = try container.decodeIfPresent(Contract.ID.self, forKey: .activeSpecialContract)
-		missions = try container.decode([Mission].self, forKey: .missions)
-		missionMetadata = try container.decode(MissionMetadata.self, forKey: .missionMetadata)
+		missions = try container.decodeIfPresent([Mission].self, forKey: .missions) ?? []
+		missionMetadata = try container.decodeIfPresent(MissionMetadata.self, forKey: .missionMetadata) ?? .init()
 		
 		if let array = try? container.decodeIfPresent([RecruitmentEventProgress].self, forKey: .recruitmentProgress) {
 			recruitmentProgress = array
@@ -272,5 +272,33 @@ public struct ActiveRecruitmentEvent: Equatable, Codable {
 		case startDate = "StartDate"
 		case endDate = "EndDate"
 		case isActive = "IsActive"
+	}
+}
+
+extension Mission {
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		id = try container.decode(ID.self, forKey: .id)
+		_objectiveProgress = try container.decodeIfPresent(
+			StringKeyedDictionary<Objective.ID, Int>.self,
+			forKey: .objectiveProgress
+		) ?? .init(wrappedValue: [:])
+		isComplete = try container.decodeIfPresent(Bool.self, forKey: .isComplete) ?? false
+		expirationTime = try container.decodeIfPresent(Date.self, forKey: .expirationTime)
+	}
+}
+
+extension AgentContractProgress {
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		counters = try container.decodeIfPresent([Counter].self, forKey: .counters) ?? []
+	}
+}
+
+extension DailyTicketProgress {
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		remainingTime = try container.decodeIfPresent(TimeInterval.self, forKey: .remainingTime) ?? 0
+		milestones = try container.decodeIfPresent([Milestone].self, forKey: .milestones) ?? []
 	}
 }

@@ -88,3 +88,28 @@ public struct AccountXP: Equatable, Codable {
 		}
 	}
 }
+
+extension AccountXP {
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+		subject = try container.decode(User.ID.self, forKey: .subject)
+		progress = try container.decode(Progress.self, forKey: .progress)
+		history = try container.decodeIfPresent([HistoryEntry].self, forKey: .history) ?? []
+		lastTimeGrantedFirstWin = try container.decodeIfPresent(Date.self, forKey: .lastTimeGrantedFirstWin)
+		nextTimeFirstWinAvailable = try container.decodeIfPresent(Date.self, forKey: .nextTimeFirstWinAvailable)
+	}
+}
+
+extension AccountXP.HistoryEntry {
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		id = try container.decode(Match.ID.self, forKey: .id)
+		matchStart = try container.decode(Date.self, forKey: .matchStart)
+		startProgress = try container.decode(AccountXP.Progress.self, forKey: .startProgress)
+		endProgress = try container.decode(AccountXP.Progress.self, forKey: .endProgress)
+		xpDelta = try container.decodeIfPresent(Int.self, forKey: .xpDelta) ?? 0
+		xpSources = try container.decodeIfPresent([AccountXP.XPSource].self, forKey: .xpSources) ?? []
+		xpMultipliers = try container.decodeIfPresent([AccountXP.XPMultiplier].self, forKey: .xpMultipliers) ?? []
+	}
+}

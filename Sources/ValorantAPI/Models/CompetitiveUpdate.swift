@@ -49,7 +49,7 @@ public struct CompetitiveUpdate: Codable, Identifiable {
 	}
 	
 	public func isContiguous(from previous: Self) -> Bool {
-		assert(startTime > previous.startTime)
+		guard startTime >= previous.startTime else { return false }
 		return tierBeforeUpdate == previous.tierAfterUpdate
 		&& tierProgressBeforeUpdate == previous.tierProgressAfterUpdate
 	}
