@@ -212,21 +212,19 @@ public struct PurchaseHistory: Codable, Equatable {
 		}
 		
 		fileprivate static func formatPlayerSupportDate(_ date: Date) -> String {
+			let totalMillis = (date.timeIntervalSince1970 * 1000.0).rounded()
+			let wholeSeconds = floor(totalMillis / 1000.0)
+			let millis = min(max(Int(totalMillis - wholeSeconds * 1000.0), 0), 999)
 			let comps = gregorianCalendar.dateComponents(
-				[.year, .month, .day, .hour, .minute, .second, .nanosecond],
-				from: date
+				[.year, .month, .day, .hour, .minute, .second],
+				from: Date(timeIntervalSince1970: wholeSeconds)
 			)
-			let year = comps.year ?? 0
-			let month = comps.month ?? 1
-			let day = comps.day ?? 1
-			let hour = comps.hour ?? 0
-			let minute = comps.minute ?? 0
-			let second = comps.second ?? 0
-			let millis = min(max((comps.nanosecond ?? 0) / 1_000_000, 0), 999)
 			return String(
 				format: "%04d%02d%02dT%02d%02d%02d.%03dZ",
 				locale: posixLocale,
-				year, month, day, hour, minute, second, millis
+				comps.year ?? 0, comps.month ?? 1, comps.day ?? 1,
+				comps.hour ?? 0, comps.minute ?? 0, comps.second ?? 0,
+				millis
 			)
 		}
 	}
