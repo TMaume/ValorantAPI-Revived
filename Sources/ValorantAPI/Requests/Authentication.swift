@@ -19,6 +19,8 @@ extension AuthClient {
 		AuthHandlingError.invalidTokenURL(url)
 	}
 	
+	private static let maxMultifactorAttempts = 10
+	
 	func getAccessTokenFromCookies(url: URL = Self.riotAuthorizeURL) async throws -> AccessToken {
 		let delegate = NoRedirectDelegate()
 		let session = URLSession(configuration: urlSession.configuration, delegate: delegate, delegateQueue: nil)
@@ -28,64 +30,32 @@ extension AuthClient {
 		request.httpMethod = "GET"
 		request.setValue(Self.riotUserAgent, forHTTPHeaderField: "User-Agent")
 		
-		var rateLimitAttempt = 0
-		var transientAttempt = 0
-		
-		while true {
-			try Task.checkCancellation()
-			let data: Data
-			let response: URLResponse
-			do {
-				(data, response) = try await session.data(for: request)
-			} catch {
-				if NetworkRetryPolicy.isTransientURLError(error),
-				   transientAttempt < NetworkRetryPolicy.maxTransientRetries {
-					transientAttempt += 1
-					let delay = NetworkRetryPolicy.transientDelay(attempt: transientAttempt)
-					try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-					continue
-				}
-				throw error
-			}
-			
-			guard let httpResponse = response as? HTTPURLResponse else {
+		let response = try await NetworkRetryPolicy.sendWithRetries(isIdempotent: true) {
+			let (data, rawResponse) = try await session.data(for: request)
+			guard let httpResponse = rawResponse as? HTTPURLResponse else {
 				throw APIError.sessionExpired(mfaRequired: false)
 			}
-			
-			let statusCode = httpResponse.statusCode
-			if statusCode == 429 {
-				let apiError = APIError(statusCode: 429, response: Protoresponse(body: data, metadata: httpResponse))
-				if case .rateLimited(let retryAfter) = apiError,
-				   rateLimitAttempt < NetworkRetryPolicy.maxRateLimitRetries,
-				   (retryAfter ?? 0) <= 10 {
-					rateLimitAttempt += 1
-					let delay = NetworkRetryPolicy.rateLimitDelay(retryAfter: retryAfter, attempt: rateLimitAttempt)
-					try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-					continue
-				}
-				throw apiError
-			}
-			
-			if (500...599).contains(statusCode) {
-				if transientAttempt < NetworkRetryPolicy.maxTransientRetries {
-					transientAttempt += 1
-					let delay = NetworkRetryPolicy.transientDelay(attempt: transientAttempt)
-					try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-					continue
-				}
-				throw APIError(statusCode: statusCode, response: Protoresponse(body: data, metadata: httpResponse))
-			}
-			
-			guard
-				(300...399).contains(statusCode),
-				let location = httpResponse.value(forHTTPHeaderField: "Location"),
-				let redirectURL = URL(string: location),
-				let token = redirectURL.extractAccessToken()
-			else {
-				throw APIError.sessionExpired(mfaRequired: false)
-			}
-			return token
+			return Protoresponse(body: data, metadata: httpResponse)
 		}
+		
+		guard let httpResponse = response.httpMetadata else {
+			throw APIError.sessionExpired(mfaRequired: false)
+		}
+		
+		let statusCode = httpResponse.statusCode
+		if statusCode == 429 || (500...599).contains(statusCode) {
+			throw APIError(statusCode: statusCode, response: response)
+		}
+		
+		guard
+			(300...399).contains(statusCode),
+			let location = httpResponse.value(forHTTPHeaderField: "Location"),
+			let redirectURL = URL(string: location),
+			let token = redirectURL.extractAccessToken()
+		else {
+			throw APIError.sessionExpired(mfaRequired: false)
+		}
+		return token
 	}
 	
 	func getRiotClientAccessTokenFromCookies() async throws -> AccessToken {
@@ -158,30 +128,39 @@ extension AuthClient {
 	}
 	
 	private func handleAuthResponse(
-		_ response: AuthResponse,
+		_ initialResponse: AuthResponse,
 		loginBehavior: LoginBehavior
 	) async throws -> AccessToken {
-		switch response.type {
-		case .auth:
-			throw AuthenticationError(message: response.error ?? "<no message given>")
-		case .error:
-			throw AuthHandlingError.unexpectedError(response.error)
-		case .multifactor:
-			guard case .allow(_, let multifactorHandler) = loginBehavior else {
-				throw APIError.sessionExpired(mfaRequired: false)
+		var response = initialResponse
+		var multifactorAttempts = 0
+		
+		while true {
+			try Task.checkCancellation()
+			switch response.type {
+			case .auth:
+				throw AuthenticationError(message: response.error ?? "<no message given>")
+			case .error:
+				throw AuthHandlingError.unexpectedError(response.error)
+			case .multifactor:
+				guard case .allow(_, let multifactorHandler) = loginBehavior else {
+					throw APIError.sessionExpired(mfaRequired: false)
+				}
+				guard multifactorAttempts < Self.maxMultifactorAttempts else {
+					throw AuthenticationError(message: response.error ?? "multifactor_attempt_failed")
+				}
+				multifactorAttempts += 1
+				// error is "multifactor_attempt_failed" if incorrect code given
+				guard let info = response.multifactor
+				else { throw AuthHandlingError.missingResponseBody }
+				let code = try await multifactorHandler(info)
+				response = try await send(MultifactorAuthRequest(
+					code: code, rememberDevice: true
+				))
+			case .response:
+				guard let body = response.response
+				else { throw AuthHandlingError.missingResponseBody }
+				return try body.extractAccessToken()
 			}
-			// error is "multifactor_attempt_failed" if incorrect code given
-			guard let info = response.multifactor
-			else { throw AuthHandlingError.missingResponseBody }
-			let code = try await multifactorHandler(info)
-			let newResponse = try await send(MultifactorAuthRequest(
-				code: code, rememberDevice: true
-			))
-			return try await handleAuthResponse(newResponse, loginBehavior: loginBehavior)
-		case .response:
-			guard let body = response.response
-			else { throw AuthHandlingError.missingResponseBody }
-			return try body.extractAccessToken()
 		}
 	}
 	
@@ -405,21 +384,28 @@ extension URL {
 	}
 }
 
-extension AccessToken {
-	var jwtPayload: [String: Any]? {
-		let parts = token.split(separator: ".")
+enum JWTPayload {
+	static func decode(from jwt: String) -> [String: Any]? {
+		let parts = jwt.split(separator: ".")
 		guard parts.count >= 2 else { return nil }
 		var base64 = String(parts[1])
 			.replacingOccurrences(of: "-", with: "+")
 			.replacingOccurrences(of: "_", with: "/")
-		while base64.count % 4 != 0 {
-			base64.append("=")
+		let remainder = base64.count % 4
+		if remainder != 0 {
+			base64.append(contentsOf: repeatElement("=", count: 4 - remainder))
 		}
 		guard let data = Data(base64Encoded: base64),
 		      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
 			return nil
 		}
 		return json
+	}
+}
+
+extension AccessToken {
+	var jwtPayload: [String: Any]? {
+		JWTPayload.decode(from: token)
 	}
 }
 

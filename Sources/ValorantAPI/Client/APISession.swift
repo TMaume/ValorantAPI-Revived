@@ -104,7 +104,7 @@ extension APISession {
 	) async throws {
 		self.credentials = credentials
 		
-		var client = await AuthClient(urlSessionOverride: urlSessionOverride)
+		var client = AuthClient(urlSessionOverride: urlSessionOverride)
 		defer { client.invalidate() }
 		if let other {
 			client.setCookies(other.cookies.map(\.httpCookie))
@@ -140,7 +140,7 @@ extension APISession {
 		self.credentials = credentials
 		self.accessToken = accessToken
 		
-		var client = await AuthClient(urlSessionOverride: urlSessionOverride)
+		var client = AuthClient(urlSessionOverride: urlSessionOverride)
 		defer { client.invalidate() }
 		client.setCookies(cookies)
 		client.accessToken = accessToken
@@ -186,7 +186,7 @@ extension APISession {
 	}
 	
 	mutating func refreshAccessToken(multifactorHandler: MultifactorHandler?) async throws {
-		var client = await AuthClient()
+		var client = AuthClient()
 		defer { client.invalidate() }
 		client.setCookies(cookies.map(\.httpCookie))
 		

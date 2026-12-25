@@ -18,7 +18,7 @@ public struct ValorantClient {
 		$0.timeoutIntervalForResource = 60
 	})
 	
-	private static let sharedCleanSession = URLSession(configuration: .ephemeral <- {
+	static let sharedCleanSession = URLSession(configuration: .ephemeral <- {
 		$0.timeoutIntervalForRequest = 20
 		$0.timeoutIntervalForResource = 60
 	})
@@ -95,11 +95,8 @@ public struct ValorantClient {
 		}
 		
 		let isIdempotent = NetworkRetryPolicy.isIdempotent(baseRequest)
-		var rateLimitAttempt = 0
-		var transientAttempt = 0
-		var didRefreshToken = false
 		
-		while true {
+		for attempt in 0..<2 {
 			try Task.checkCancellation()
 			let creds = try await sessionHandler.getAuthCredentials()
 			let urlRequest = baseRequest <- {
@@ -107,19 +104,8 @@ public struct ValorantClient {
 				$0.headers.entitlementsToken = creds.entitlementsToken
 			}
 			
-			let response: Protoresponse
-			do {
-				response = try await clientStack.send(urlRequest)
-			} catch {
-				if isIdempotent,
-				   NetworkRetryPolicy.isTransientURLError(error),
-				   transientAttempt < NetworkRetryPolicy.maxTransientRetries {
-					transientAttempt += 1
-					let delay = NetworkRetryPolicy.transientDelay(attempt: transientAttempt)
-					try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-					continue
-				}
-				throw error
+			let response = try await NetworkRetryPolicy.sendWithRetries(isIdempotent: isIdempotent) {
+				try await clientStack.send(urlRequest)
 			}
 			
 			let code = response.httpMetadata?.statusCode ?? 0
@@ -128,34 +114,19 @@ public struct ValorantClient {
 			}
 			
 			let apiError = APIError(statusCode: code, response: response)
-			switch apiError {
-			case .rateLimited(let retryAfter):
-				if rateLimitAttempt < NetworkRetryPolicy.maxRateLimitRetries, (retryAfter ?? 0) <= 10 {
-					rateLimitAttempt += 1
-					let delay = NetworkRetryPolicy.rateLimitDelay(retryAfter: retryAfter, attempt: rateLimitAttempt)
-					try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-					continue
-				}
-				throw apiError
-			case .badResponseCode(let statusCode, _, _) where (500...599).contains(statusCode):
-				if isIdempotent, transientAttempt < NetworkRetryPolicy.maxTransientRetries {
-					transientAttempt += 1
-					let delay = NetworkRetryPolicy.transientDelay(attempt: transientAttempt)
-					try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-					continue
-				}
-				throw apiError
-			case .unauthorized, .tokenFailure:
-				if !didRefreshToken {
-					didRefreshToken = true
+			if attempt == 0 {
+				switch apiError {
+				case .unauthorized, .tokenFailure:
 					_ = try await sessionHandler.forceRefreshAccessToken(ifMatching: creds.accessToken.token)
 					continue
+				default:
+					break
 				}
-				throw apiError
-			default:
-				throw apiError
 			}
+			throw apiError
 		}
+		
+		throw APIError.unauthorized
 	}
 	
 	func sendWithPlayerPreferencesAuth<R: ValorantRequest>(_ request: R) async throws -> R.Response {
@@ -185,48 +156,10 @@ public struct ValorantClient {
 		}
 		
 		func sendCleanRequestWithRetries(_ urlRequest: URLRequest) async throws -> Protoresponse {
-			let isIdempotent = NetworkRetryPolicy.isIdempotent(urlRequest)
-			var rateLimitAttempt = 0
-			var transientAttempt = 0
-			while true {
-				try Task.checkCancellation()
-				let response: Protoresponse
-				do {
-					response = try await cleanStack.send(urlRequest)
-				} catch {
-					if isIdempotent,
-					   NetworkRetryPolicy.isTransientURLError(error),
-					   transientAttempt < NetworkRetryPolicy.maxTransientRetries {
-						transientAttempt += 1
-						let delay = NetworkRetryPolicy.transientDelay(attempt: transientAttempt)
-						try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-						continue
-					}
-					throw error
-				}
-				
-				let code = response.httpMetadata?.statusCode ?? 0
-				if code == 429 {
-					let apiError = APIError(statusCode: 429, response: response)
-					if case .rateLimited(let retryAfter) = apiError,
-					   rateLimitAttempt < NetworkRetryPolicy.maxRateLimitRetries,
-					   (retryAfter ?? 0) <= 10 {
-						rateLimitAttempt += 1
-						let delay = NetworkRetryPolicy.rateLimitDelay(retryAfter: retryAfter, attempt: rateLimitAttempt)
-						try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-						continue
-					}
-					return response
-				}
-				if (500...599).contains(code),
-				   isIdempotent,
-				   transientAttempt < NetworkRetryPolicy.maxTransientRetries {
-					transientAttempt += 1
-					let delay = NetworkRetryPolicy.transientDelay(attempt: transientAttempt)
-					try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-					continue
-				}
-				return response
+			try await NetworkRetryPolicy.sendWithRetries(
+				isIdempotent: NetworkRetryPolicy.isIdempotent(urlRequest)
+			) {
+				try await cleanStack.send(urlRequest)
 			}
 		}
 		
@@ -329,13 +262,20 @@ private final actor Logger {
 private final actor ClientVersionResolver {
 	static let shared = ClientVersionResolver()
 	private static let fallbackVersion = "release-13.10-shipping-18-5893614"
+	private static let versionURL = URL(string: "https://valorant-api.com/v1/version")
+	private static let failureCooldown: TimeInterval = 60
+	private static let decoder = JSONDecoder()
 	
 	private var cachedVersion: String?
+	private var lastFailureAt: Date?
 	private var inFlightTask: Task<String, Never>?
 	
 	func resolve() async -> String {
 		if let cachedVersion {
 			return cachedVersion
+		}
+		if let lastFailureAt, Date().timeIntervalSince(lastFailureAt) < Self.failureCooldown {
+			return Self.fallbackVersion
 		}
 		if let inFlightTask {
 			return await inFlightTask.value
@@ -349,16 +289,27 @@ private final actor ClientVersionResolver {
 	
 	private func fetchVersion() async -> String {
 		defer { inFlightTask = nil }
-		guard let url = URL(string: "https://valorant-api.com/v1/version") else {
+		guard let url = Self.versionURL else {
 			return Self.fallbackVersion
 		}
 		do {
 			let request = URLRequest(url: url, timeoutInterval: 15)
-			let (data, _) = try await URLSession.shared.data(for: request)
-			let decoded = try JSONDecoder().decode(VersionResponse.self, from: data)
-			cachedVersion = decoded.data.riotClientVersion
-			return decoded.data.riotClientVersion
+			let (data, response) = try await ValorantClient.sharedCleanSession.data(for: request)
+			if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+				lastFailureAt = Date()
+				return Self.fallbackVersion
+			}
+			let decoded = try Self.decoder.decode(VersionResponse.self, from: data)
+			let version = decoded.data.riotClientVersion.trimmingCharacters(in: .whitespacesAndNewlines)
+			guard !version.isEmpty else {
+				lastFailureAt = Date()
+				return Self.fallbackVersion
+			}
+			cachedVersion = version
+			lastFailureAt = nil
+			return version
 		} catch {
+			lastFailureAt = Date()
 			return Self.fallbackVersion
 		}
 	}
@@ -399,5 +350,58 @@ enum NetworkRetryPolicy {
 	
 	static func transientDelay(attempt: Int) -> TimeInterval {
 		(attempt == 1 ? 0.5 : 1.5) + Double.random(in: 0.05...0.35)
+	}
+	
+	static func sleep(seconds: TimeInterval) async throws {
+		let clamped = max(0, seconds)
+		try await Task.sleep(nanoseconds: UInt64(clamped * 1_000_000_000))
+	}
+	
+	static func sendWithRetries(
+		isIdempotent: Bool,
+		send: () async throws -> Protoresponse
+	) async throws -> Protoresponse {
+		var rateLimitAttempt = 0
+		var transientAttempt = 0
+		
+		while true {
+			try Task.checkCancellation()
+			let response: Protoresponse
+			do {
+				response = try await send()
+			} catch {
+				if isIdempotent,
+				   isTransientURLError(error),
+				   transientAttempt < maxTransientRetries {
+					transientAttempt += 1
+					try await sleep(seconds: transientDelay(attempt: transientAttempt))
+					continue
+				}
+				throw error
+			}
+			
+			let code = response.httpMetadata?.statusCode ?? 0
+			if code == 429 {
+				let apiError = APIError(statusCode: 429, response: response)
+				if case .rateLimited(let retryAfter) = apiError,
+				   rateLimitAttempt < maxRateLimitRetries,
+				   (retryAfter ?? 0) <= 10 {
+					rateLimitAttempt += 1
+					try await sleep(seconds: rateLimitDelay(retryAfter: retryAfter, attempt: rateLimitAttempt))
+					continue
+				}
+				return response
+			}
+			
+			if (500...599).contains(code),
+			   isIdempotent,
+			   transientAttempt < maxTransientRetries {
+				transientAttempt += 1
+				try await sleep(seconds: transientDelay(attempt: transientAttempt))
+				continue
+			}
+			
+			return response
+		}
 	}
 }

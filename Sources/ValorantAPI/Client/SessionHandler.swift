@@ -20,11 +20,12 @@ final actor SessionHandler {
 	var reauthBehavior: ValorantClient.ReauthBehavior = .noReauth
 	
 	private var inFlightRefreshTask: Task<Void, Error>?
+	private var lastRefreshResult: Result<Void, Error>?
 	private var waitingForSession: [UUID: CheckedContinuation<Void, Error>] = [:]
 	private var playerPreferencesAuth: (client: PlayerPreferencesClient, accessToken: AccessToken, entitlementsToken: String)?
 	private var inFlightPlayerPreferencesAuth: [PlayerPreferencesClient: Task<(authorization: String, entitlementsToken: String), Error>] = [:]
 	private var cachedChatPASToken: CachedPASToken?
-	private var inFlightChatPASToken: Task<String, Error>?
+	private var inFlightChatPASToken: (id: UUID, accessToken: String, task: Task<String, Error>)?
 	
 	init(session: APISession) {
 		self.session = session
@@ -75,7 +76,7 @@ final actor SessionHandler {
 			try Task.checkCancellation()
 		}
 		
-		var authClient = await AuthClient()
+		var authClient = AuthClient()
 		defer { authClient.invalidate() }
 		authClient.setCookies(session.cookies.map(\.httpCookie))
 		
@@ -142,63 +143,52 @@ final actor SessionHandler {
 			return cached.token
 		}
 		
-		if let existing = inFlightChatPASToken {
-			let result = try await existing.value
+		if let existing = inFlightChatPASToken, existing.accessToken == currentToken.token {
+			let result = try await existing.task.value
 			try Task.checkCancellation()
 			return result
 		}
 		
+		let requestID = UUID()
 		let task = Task<String, Error> {
-			try await self.fetchChatPASToken(using: cleanStack)
+			try await self.fetchChatPASToken(using: cleanStack, requestID: requestID)
 		}
-		inFlightChatPASToken = task
+		inFlightChatPASToken = (requestID, currentToken.token, task)
 		let result = try await task.value
 		try Task.checkCancellation()
 		return result
 	}
 	
-	private func fetchChatPASToken(using cleanStack: Protolayer) async throws -> String {
-		defer { inFlightChatPASToken = nil }
+	private func fetchChatPASToken(using cleanStack: Protolayer, requestID: UUID) async throws -> String {
+		defer {
+			if inFlightChatPASToken?.id == requestID {
+				inFlightChatPASToken = nil
+			}
+		}
 		
-		let maxRateLimitRetries = 2
-		var rateLimitAttempt = 0
-		var didRefreshToken = false
-		
-		while true {
+		for attempt in 0..<2 {
 			try Task.checkCancellation()
 			let accessToken = try await getAccessToken()
 			var request = URLRequest(url: BaseURLs.pasChatURL)
 			request.httpMethod = "GET"
 			request.setValue(accessToken.encoded, forHTTPHeaderField: "Authorization")
 			
-			let response = try await cleanStack.send(request)
+			let response = try await NetworkRetryPolicy.sendWithRetries(isIdempotent: true) {
+				try await cleanStack.send(request)
+			}
 			let code = response.httpMetadata?.statusCode ?? 0
 			if !(200..<300).contains(code) {
 				let apiError = APIError(statusCode: code, response: response)
-				switch apiError {
-				case .rateLimited(let retryAfter):
-					if rateLimitAttempt < maxRateLimitRetries, (retryAfter ?? 0) <= 10 {
-						rateLimitAttempt += 1
-						let delay: TimeInterval
-						if let retryAfter {
-							delay = min(max(Double(retryAfter), 0.5), 10.0) + Double.random(in: 0.05...0.35)
-						} else {
-							delay = (rateLimitAttempt == 1 ? 1.5 : 3.5) + Double.random(in: 0.1...0.5)
-						}
-						try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-						continue
-					}
-					throw apiError
-				case .unauthorized, .tokenFailure:
-					if !didRefreshToken {
-						didRefreshToken = true
+				if attempt == 0 {
+					switch apiError {
+					case .unauthorized, .tokenFailure:
 						_ = try await forceRefreshAccessToken(ifMatching: accessToken.token)
 						continue
+					default:
+						break
 					}
-					throw apiError
-				default:
-					throw apiError
 				}
+				throw apiError
 			}
 			
 			guard let raw = try? response.decodeString(using: .utf8) else {
@@ -219,19 +209,12 @@ final actor SessionHandler {
 			)
 			return token
 		}
+		
+		throw APIError.unauthorized
 	}
 	
 	private static func jwtExpirationDate(for jwt: String) -> Date {
-		let segments = jwt.split(separator: ".")
-		guard segments.count >= 2 else { return Date().addingTimeInterval(300) }
-		var payload = String(segments[1])
-			.replacingOccurrences(of: "-", with: "+")
-			.replacingOccurrences(of: "_", with: "/")
-		while payload.count % 4 != 0 {
-			payload.append("=")
-		}
-		guard let data = Data(base64Encoded: payload),
-		      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+		guard let json = JWTPayload.decode(from: jwt) else {
 			return Date().addingTimeInterval(300)
 		}
 		if let exp = json["exp"] as? Double {
@@ -247,6 +230,7 @@ final actor SessionHandler {
 		try Task.checkCancellation()
 		let waiterID = UUID()
 		if inFlightRefreshTask == nil {
+			lastRefreshResult = nil
 			print(waiterID, "resuming session")
 			inFlightRefreshTask = Task<Void, Error> {
 				try await self.performRefreshAccessToken()
@@ -262,7 +246,7 @@ final actor SessionHandler {
 					return
 				}
 				if inFlightRefreshTask == nil {
-					continuation.resume()
+					continuation.resume(with: lastRefreshResult ?? .success(()))
 					return
 				}
 				waitingForSession[waiterID] = continuation
@@ -280,6 +264,7 @@ final actor SessionHandler {
 	}
 	
 	private func drainWaiters(result: Result<Void, Error>) {
+		lastRefreshResult = result
 		let waiters = waitingForSession
 		waitingForSession.removeAll()
 		for continuation in waiters.values {
