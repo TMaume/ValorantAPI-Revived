@@ -119,16 +119,19 @@ public struct Player: Codable, Identifiable {
 			public var draftedUltimate: [DraftedAbilityCast]?
 
 			public var hasDraftedAbilities: Bool {
-				[draftedGrenade, draftedAbility1, draftedAbility2, draftedUltimate]
-					.compactMap { $0 }
-					.contains { !$0.isEmpty }
+				!(draftedGrenade?.isEmpty ?? true)
+				|| !(draftedAbility1?.isEmpty ?? true)
+				|| !(draftedAbility2?.isEmpty ?? true)
+				|| !(draftedUltimate?.isEmpty ?? true)
 			}
 
 			public var totalDraftedCasts: Int {
-				[draftedGrenade, draftedAbility1, draftedAbility2, draftedUltimate]
-					.compactMap { $0 }
-					.flatMap { $0 }
-					.reduce(0) { $0 + $1.casts }
+				var total = 0
+				if let casts = draftedGrenade { for item in casts { total += item.casts } }
+				if let casts = draftedAbility1 { for item in casts { total += item.casts } }
+				if let casts = draftedAbility2 { for item in casts { total += item.casts } }
+				if let casts = draftedUltimate { for item in casts { total += item.casts } }
+				return total
 			}
 
 			public var totalStandardCasts: Int {

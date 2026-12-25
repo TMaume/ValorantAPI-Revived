@@ -171,14 +171,27 @@ extension APISession {
 	
 	mutating func mergeCookies(_ incoming: [Cookie]) {
 		guard !incoming.isEmpty else { return }
+		struct CookieKey: Hashable {
+			let name: String
+			let domain: String
+			let path: String
+			init(_ cookie: HTTPCookie) {
+				name = cookie.name
+				domain = cookie.domain
+				path = cookie.path
+			}
+		}
 		var merged = cookies
+		var indexByKey: [CookieKey: Int] = Dictionary(minimumCapacity: merged.count)
+		for (index, existing) in merged.enumerated() {
+			indexByKey[CookieKey(existing.httpCookie)] = index
+		}
 		for cookie in incoming {
-			let key = (cookie.httpCookie.name, cookie.httpCookie.domain, cookie.httpCookie.path)
-			if let index = merged.firstIndex(where: {
-				($0.httpCookie.name, $0.httpCookie.domain, $0.httpCookie.path) == key
-			}) {
+			let key = CookieKey(cookie.httpCookie)
+			if let index = indexByKey[key] {
 				merged[index] = cookie
 			} else {
+				indexByKey[key] = merged.count
 				merged.append(cookie)
 			}
 		}

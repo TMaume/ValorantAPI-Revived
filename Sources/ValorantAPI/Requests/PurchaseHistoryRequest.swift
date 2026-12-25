@@ -13,8 +13,10 @@ extension ValorantClient {
 }
 
 extension PurchaseHistory {
+	private static let decoder = JSONDecoder()
+	
 	/// Decodes the JSON returned by Riot Support's `sspd/valorant_purchase_history` endpoint.
 	public static func decode(from data: Data) throws -> PurchaseHistory {
-		try JSONDecoder().decode(PurchaseHistory.self, from: data)
+		try decoder.decode(PurchaseHistory.self, from: data)
 	}
 }

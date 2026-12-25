@@ -238,7 +238,7 @@ private struct CredentialsAuthRequest: AuthMessage {
 }
 
 private struct MultifactorAuthRequest: AuthMessage {
-	var encoderOverride: JSONEncoder? { .init() } // no snake case conversion for this for some reason lol
+	var encoderOverride: JSONEncoder? { AuthCoders.plainEncoder } // no snake case conversion for this for some reason lol
 	
 	let type = AuthMessageType.multifactor
 	let code: String

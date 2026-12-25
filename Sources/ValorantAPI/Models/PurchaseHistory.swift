@@ -121,7 +121,7 @@ public struct PurchaseHistory: Codable, Equatable {
 			}
 			
 			if let decimalStr = try? container.decode(String.self, forKey: .amount) {
-				guard let parsed = Decimal(string: decimalStr, locale: Locale(identifier: "en_US_POSIX")) else {
+				guard let parsed = Decimal(string: decimalStr, locale: Self.posixLocale) else {
 					throw DecodingError.dataCorruptedError(
 						forKey: .amount,
 						in: container,
@@ -147,9 +147,19 @@ public struct PurchaseHistory: Codable, Equatable {
 			try container.encode(paymentMethodID, forKey: .paymentMethodID)
 		}
 		
+		private static let posixLocale = Locale(identifier: "en_US_POSIX")
+		private static let utcTimeZone = TimeZone(secondsFromGMT: 0) ?? .current
+		private static let gregorianCalendar: Calendar = {
+			var calendar = Calendar(identifier: .gregorian)
+			calendar.timeZone = utcTimeZone
+			return calendar
+		}()
+		private static let isoFractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+		private static let isoStandard = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
+		
 		fileprivate static func parseDate(_ string: String) throws -> Date {
-			if let iso = (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(string))
-				?? (try? Date.ISO8601FormatStyle(includingFractionalSeconds: false).parse(string))
+			if let iso = (try? isoFractional.parse(string))
+				?? (try? isoStandard.parse(string))
 			{
 				return iso
 			}
@@ -169,7 +179,7 @@ public struct PurchaseHistory: Codable, Equatable {
 				return Int(String(chars[range]))
 			}
 			var comps = DateComponents()
-			comps.timeZone = TimeZone(secondsFromGMT: 0)
+			comps.timeZone = utcTimeZone
 			let fractionStart: Int
 			if chars.count >= 19, chars[4] == "-" {
 				comps.year = int(0..<4); comps.month = int(5..<7); comps.day = int(8..<10)
@@ -198,15 +208,26 @@ public struct PurchaseHistory: Codable, Equatable {
 				}
 			}
 			guard comps.year != nil, comps.month != nil, comps.day != nil else { return nil }
-			return Calendar(identifier: .gregorian).date(from: comps)
+			return gregorianCalendar.date(from: comps)
 		}
 		
 		fileprivate static func formatPlayerSupportDate(_ date: Date) -> String {
-			let formatter = DateFormatter()
-			formatter.locale = Locale(identifier: "en_US_POSIX")
-			formatter.timeZone = TimeZone(secondsFromGMT: 0)
-			formatter.dateFormat = "yyyyMMdd'T'HHmmss.SSS'Z'"
-			return formatter.string(from: date)
+			let comps = gregorianCalendar.dateComponents(
+				[.year, .month, .day, .hour, .minute, .second, .nanosecond],
+				from: date
+			)
+			let year = comps.year ?? 0
+			let month = comps.month ?? 1
+			let day = comps.day ?? 1
+			let hour = comps.hour ?? 0
+			let minute = comps.minute ?? 0
+			let second = comps.second ?? 0
+			let millis = min(max((comps.nanosecond ?? 0) / 1_000_000, 0), 999)
+			return String(
+				format: "%04d%02d%02dT%02d%02d%02d.%03dZ",
+				locale: posixLocale,
+				year, month, day, hour, minute, second, millis
+			)
 		}
 	}
 	

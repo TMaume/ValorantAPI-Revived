@@ -13,6 +13,8 @@ public struct ClientLog {
 	}
 	
 	public mutating func logExchange(request: URLRequest, result: Protoresult) {
+		guard maxCount > 0, !Self.isCancelled(result) else { return }
+		
 		var loggedRequest = request
 		if let body = loggedRequest.httpBody, body.count > Self.maxLoggedBodyBytes {
 			loggedRequest.httpBody = Self.cappedBody(body)
@@ -27,12 +29,19 @@ public struct ClientLog {
 		}
 		
 		let exchange = Exchange(request: loggedRequest, result: loggedResult)
-		guard !exchange.wasCancelled else { return }
-		
 		if exchanges.count >= maxCount {
 			exchanges.removeFirst()
 		}
 		exchanges.append(exchange)
+	}
+	
+	private static func isCancelled(_ result: Protoresult) -> Bool {
+		guard
+			case .failure(let error) = result,
+			let urlError = error as? URLError,
+			urlError.code == .cancelled
+		else { return false }
+		return true
 	}
 	
 	private static func cappedBody(_ data: Data) -> Data {
@@ -54,13 +63,7 @@ public struct ClientLog {
 		}
 		
 		var wasCancelled: Bool {
-			// hide cancellation errors
-			guard
-				case .failure(let error) = result,
-				let urlError = error as? URLError,
-				urlError.code == .cancelled
-			else { return false }
-			return true
+			ClientLog.isCancelled(result)
 		}
 	}
 }

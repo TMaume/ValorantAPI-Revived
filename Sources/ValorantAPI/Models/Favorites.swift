@@ -36,7 +36,11 @@ public struct Favorites: Equatable, Codable {
 	}
 	
 	private static func buildItemIDs(from content: [String: FavoriteEntry]) -> Set<LowercaseUUID> {
-		Set(content.values.map(\.itemID))
+		var ids = Set<LowercaseUUID>(minimumCapacity: content.count)
+		for entry in content.values {
+			ids.insert(entry.itemID)
+		}
+		return ids
 	}
 	
 	private enum CodingKeys: String, CodingKey {

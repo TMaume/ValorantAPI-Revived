@@ -71,11 +71,11 @@ struct AuthClient {
 protocol AuthRequest: Request {}
 
 extension JSONEncodingRequest where Self: AuthRequest {
-	var encoderOverride: JSONEncoder? { makeRequestEncoder() }
+	var encoderOverride: JSONEncoder? { AuthCoders.requestEncoder }
 }
 
 extension JSONDecodingRequest where Self: AuthRequest {
-	var decoderOverride: JSONDecoder? { makeResponseDecoder() }
+	var decoderOverride: JSONDecoder? { AuthCoders.responseDecoder }
 	
 	func decodeResponse(from raw: Protoresponse) throws -> Response {
 		let statusCode = raw.httpMetadata?.statusCode ?? 0
@@ -83,7 +83,7 @@ extension JSONDecodingRequest where Self: AuthRequest {
 			throw APIError(statusCode: statusCode, response: raw)
 		}
 		do {
-			return try raw.decodeJSON(using: makeResponseDecoder())
+			return try raw.decodeJSON(using: AuthCoders.responseDecoder)
 		} catch {
 			if statusCode == 403 {
 				throw AuthDecodingError.accessDenied
@@ -94,14 +94,14 @@ extension JSONDecodingRequest where Self: AuthRequest {
 	}
 }
 
-private func makeRequestEncoder() -> JSONEncoder {
-	JSONEncoder() <- {
+enum AuthCoders {
+	static let requestEncoder = JSONEncoder() <- {
 		$0.keyEncodingStrategy = .convertToSnakeCase
 	}
-}
-
-private func makeResponseDecoder() -> JSONDecoder {
-	JSONDecoder() <- {
+	
+	static let plainEncoder = JSONEncoder()
+	
+	static let responseDecoder = JSONDecoder() <- {
 		$0.keyDecodingStrategy = .convertFromSnakeCase
 	}
 }

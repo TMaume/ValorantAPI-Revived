@@ -1,6 +1,8 @@
 import Foundation
 
 struct HeaderNames {
+	fileprivate static let shared = HeaderNames()
+	
 	let authorization = "Authorization"
 	let entitlementsToken = "X-Riot-Entitlements-JWT"
 	let clientVersion = "X-Riot-ClientVersion"
@@ -22,10 +24,10 @@ extension URLRequest {
 		
 		subscript(dynamicMember path: KeyPath<HeaderNames, String>) -> String? {
 			get {
-				request.value(forHTTPHeaderField: HeaderNames()[keyPath: path])
+				request.value(forHTTPHeaderField: HeaderNames.shared[keyPath: path])
 			}
 			set {
-				request.setValue(newValue, forHTTPHeaderField: HeaderNames()[keyPath: path])
+				request.setValue(newValue, forHTTPHeaderField: HeaderNames.shared[keyPath: path])
 			}
 		}
 	}
