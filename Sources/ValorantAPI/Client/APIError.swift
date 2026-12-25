@@ -32,7 +32,7 @@ public enum APIError: Error {
 }
 
 /// How Riot's API represents an error it encountered.
-public struct RiotError: Decodable {
+public struct RiotError: Decodable, Sendable {
 	/// A programmer-facing representation of the error that occurred, in `SCREAMING_SNAKE_CASE`.
 	public var errorCode: String
 	/// A human-readable description of the error.

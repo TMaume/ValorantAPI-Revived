@@ -24,7 +24,7 @@ public struct APISession: Codable {
 #endif
 }
 
-struct Cookie: Hashable {
+struct Cookie: Hashable, @unchecked Sendable {
 	var httpCookie: HTTPCookie
 	var name: String { httpCookie.name }
 }
@@ -81,7 +81,7 @@ extension Cookie: Codable {
 	}
 }
 
-struct AccessToken: Codable, Hashable {
+struct AccessToken: Codable, Hashable, Sendable {
 	var type: String
 	var token: String
 	var idToken: String

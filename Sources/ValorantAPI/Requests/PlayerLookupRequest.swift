@@ -1,7 +1,7 @@
 import Foundation
 import Protoquest
 
-public enum PlayerLookupError: Error, LocalizedError {
+public enum PlayerLookupError: Error, LocalizedError, Sendable {
 	case invalidQuery
 	case playerNotFound(gameName: String, tagLine: String)
 	case noRegionFound(gameName: String, tagLine: String)

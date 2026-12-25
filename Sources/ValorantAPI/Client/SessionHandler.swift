@@ -16,7 +16,7 @@ final actor SessionHandler {
 			sessionSubject.send(session)
 		}
 	}
-	let sessionSubject = PassthroughSubject<APISession, Never>()
+	private nonisolated let sessionSubject = SessionSubject()
 	var reauthBehavior: ValorantClient.ReauthBehavior = .noReauth
 	
 	private var inFlightRefreshTask: Task<Void, Error>?
@@ -28,6 +28,14 @@ final actor SessionHandler {
 	
 	init(session: APISession) {
 		self.session = session
+	}
+	
+	nonisolated func onSessionUpdate(
+		call handle: @escaping @MainActor (APISession) -> Void
+	) -> AnyCancellable {
+		sessionSubject.publisher.sink { session in
+			Task { await handle(session) }
+		}
 	}
 	
 	enum PlayerPreferencesClient: Hashable {
@@ -340,5 +348,13 @@ final actor SessionHandler {
 			drainWaiters(result: .failure(failure))
 			throw failure
 		}
+	}
+}
+
+private final class SessionSubject: @unchecked Sendable {
+	let publisher = PassthroughSubject<APISession, Never>()
+	
+	func send(_ session: APISession) {
+		publisher.send(session)
 	}
 }

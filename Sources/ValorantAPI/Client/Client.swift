@@ -72,9 +72,7 @@ public struct ValorantClient {
 	
 	/// Calls the given callback whenever the session is updated, e.g. when it has expired and is resumed or restarted.
 	public func onSessionUpdate(call handle: @escaping @MainActor (APISession) -> Void) -> AnyCancellable {
-		sessionHandler.sessionSubject.sink { session in
-			Task { await handle(session) }
-		}
+		sessionHandler.onSessionUpdate(call: handle)
 	}
 	
 	private func resolveClientVersion() async -> String {

@@ -1,6 +1,6 @@
 import Foundation
 
-public struct Location: Hashable, Codable {
+public struct Location: Hashable, Codable, Sendable {
 	public static let europe = Self(region: "eu", shard: "eu")
 	public static let northAmerica = Self(region: "na", shard: "na")
 	public static let latinAmerica = Self(region: "latam", shard: "na")

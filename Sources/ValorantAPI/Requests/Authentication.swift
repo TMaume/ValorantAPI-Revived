@@ -219,7 +219,7 @@ private enum AuthHandlingError: Error, LocalizedError {
 	}
 }
 
-public struct AuthenticationError: LocalizedError {
+public struct AuthenticationError: LocalizedError, Sendable {
 	static var messageOverrides = [
 		"auth_failure": "Invalid username or password."
 	]
@@ -292,7 +292,7 @@ private struct AuthResponse: Decodable {
 	}
 }
 
-public struct Credentials: Hashable, Codable {
+public struct Credentials: Hashable, Codable, Sendable {
 	public var username: String
 	public var password: String
 	
@@ -303,7 +303,7 @@ public struct Credentials: Hashable, Codable {
 }
 
 public typealias MultifactorHandler = (MultifactorInfo) async throws -> String
-public struct MultifactorInfo: Decodable, Hashable {
+public struct MultifactorInfo: Decodable, Hashable, Sendable {
 	public var version: String
 	public var codeLength: Int
 	/// the method the server has chosen (currently always expected to be email)

@@ -1,6 +1,6 @@
 import Foundation
 
-public struct PlatformInfo: Codable {
+public struct PlatformInfo: Codable, Sendable {
 	static let supportedExample = Self(
 		type: "PC",
 		os: "Windows",

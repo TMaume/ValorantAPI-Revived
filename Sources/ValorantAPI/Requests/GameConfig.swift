@@ -40,7 +40,7 @@ private struct GameConfigRequest: GetJSONRequest, ValorantRequest {
 	}
 }
 
-public struct GameConfig: Codable {
+public struct GameConfig: Codable, Sendable {
 	/// Ranked season resets (and patches) are staggered across the locations—this is the amount by which the current location is offset from the theoretical reset time.
 	public var seasonOffset: TimeInterval
 }

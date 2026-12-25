@@ -1,6 +1,6 @@
 import Foundation
 
-public struct PlayerSettings: Codable, Equatable {
+public struct PlayerSettings: Codable, Equatable, Sendable {
 	public var data: String
 	public var type: String
 	
@@ -10,7 +10,7 @@ public struct PlayerSettings: Codable, Equatable {
 	}
 }
 
-public enum PlayerSettingsError: Error, LocalizedError {
+public enum PlayerSettingsError: Error, LocalizedError, Sendable {
 	case notFound
 	case reauthRequired
 	

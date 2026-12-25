@@ -403,7 +403,7 @@ public struct Party: Identifiable, Codable, Equatable {
 	}
 }
 
-public enum CustomGameTeam: String, CaseIterable, Codable, Hashable, Identifiable {
+public enum CustomGameTeam: String, CaseIterable, Codable, Hashable, Identifiable, Sendable {
 	case teamOne = "TeamOne"
 	case teamTwo = "TeamTwo"
 	case spectate = "TeamSpectate"

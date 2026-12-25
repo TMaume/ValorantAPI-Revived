@@ -1,6 +1,6 @@
 import Foundation
 
-public typealias SimpleRawWrapper = _RawWrapper & Hashable & Codable
+public typealias SimpleRawWrapper = _RawWrapper & Hashable & Codable & Sendable
 
 public protocol _RawWrapper: RawRepresentable {
 	init(_ rawValue: RawValue)

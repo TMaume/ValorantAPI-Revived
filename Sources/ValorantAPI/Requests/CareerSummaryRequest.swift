@@ -95,7 +95,7 @@ private struct ActRankBadgeRoute {
 	var bodies: [String?]
 }
 
-public enum ActRankBadgeError: Error, LocalizedError {
+public enum ActRankBadgeError: Error, LocalizedError, Sendable {
 	case endpointUnavailable(details: String?)
 	
 	public var errorDescription: String? {
