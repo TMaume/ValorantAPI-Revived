@@ -21,7 +21,7 @@ extension ValorantClient {
 		
 		func decodeResponse(from raw: Protoresponse) throws -> Loadout {
 			do {
-				return try raw.decodeJSON()
+				return try raw.decodeJSON(using: ValorantClient.responseDecoder)
 			} catch {
 				if
 					let string = try? raw.decodeString(using: .utf8),

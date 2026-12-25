@@ -212,7 +212,11 @@ public struct PurchaseHistory: Codable, Equatable {
 		}
 		
 		fileprivate static func formatPlayerSupportDate(_ date: Date) -> String {
-			let totalMillis = (date.timeIntervalSince1970 * 1000.0).rounded()
+			let seconds = date.timeIntervalSince1970
+			guard seconds.isFinite else {
+				return "19700101T000000.000Z"
+			}
+			let totalMillis = (seconds * 1000.0).rounded()
 			let wholeSeconds = floor(totalMillis / 1000.0)
 			let millis = min(max(Int(totalMillis - wholeSeconds * 1000.0), 0), 999)
 			let comps = gregorianCalendar.dateComponents(

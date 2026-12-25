@@ -39,7 +39,12 @@ public struct Inventory: Codable {
 		
 		func collectItems<ID>(_ type: ItemType.ID) -> Set<ID>
 		where ID: ObjectIDProtocol, ID.RawID == LowercaseUUID {
-			Set(itemsByType[type]?.lazy.map(\.id).map(ID.init(rawID:)) ?? [])
+			guard let items = itemsByType[type], !items.isEmpty else { return [] }
+			var result = Set<ID>(minimumCapacity: items.count)
+			for item in items {
+				result.insert(ID(rawID: item.id))
+			}
+			return result
 		}
 		
 		purchasedAgents = collectItems(.agents)

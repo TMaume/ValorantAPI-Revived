@@ -40,6 +40,8 @@ public struct RiotError: Decodable, Sendable {
 }
 
 extension APIError {
+	private static let errorDecoder = JSONDecoder()
+	
 	init(statusCode: Int, response: Protoresponse) {
 		if statusCode == 429 {
 			let retryAfter = response.httpMetadata?
@@ -54,7 +56,7 @@ extension APIError {
 			return
 		}
 		
-		if let error = try? response.decodeJSON(as: RiotError.self) {
+		if let error = try? response.decodeJSON(as: RiotError.self, using: Self.errorDecoder) {
 			switch error.errorCode {
 			case "BAD_CLAIMS":
 				self = .tokenFailure(message: error.message)
