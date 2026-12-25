@@ -1,6 +1,9 @@
 import Foundation
+import os
 import HandyOperators
 import Protoquest
+
+private let authLogger = os.Logger(subsystem: "ValorantAPI", category: "Auth")
 
 extension AuthClient {
 	public static let riotLoginURL = URL(
@@ -85,7 +88,7 @@ extension AuthClient {
 			}
 			
 			if let error = cookiesResponse.error {
-				print("error establishing session; discarding cookies:", error)
+				authLogger.warning("Error establishing auth session; discarding cookies: \(error, privacy: .private)")
 				clearCookies()
 				_ = try await send(CookiesRequest())
 			}
@@ -175,9 +178,7 @@ private enum AuthHandlingError: Error, LocalizedError {
 	case missingResponseBody
 	case invalidTokenURL(URL)
 	case unexpectedError(String?)
-	case missingRedirectURL(response: String)
 	case unknownRegion(String)
-	case sessionEstablishmentFailed(AuthResponse)
 	
 	var errorDescription: String? {
 		switch self {
@@ -187,12 +188,8 @@ private enum AuthHandlingError: Error, LocalizedError {
 			return "[Auth] Invalid Token URL (don't share this publicly!): \(url)"
 		case .unexpectedError(let error):
 			return "[Auth] Unexpected Error: \(error ?? "<no message>")"
-		case .missingRedirectURL(let response):
-			return "[Auth] Missing Redirect URL: \(response)"
 		case .unknownRegion(let region):
 			return "[Auth] Unknown Region: \(region)"
-		case .sessionEstablishmentFailed(let response):
-			return "[Auth] Could not establish session: \(response)"
 		}
 	}
 }

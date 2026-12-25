@@ -1,10 +1,13 @@
 import Foundation
 import Combine
+import os
 import HandyOperators
 import Protoquest
 
 /// provides access to a session, refreshing as needed
 final actor SessionHandler {
+	private static let logger = os.Logger(subsystem: "ValorantAPI", category: "SessionHandler")
+	
 	private struct CachedPASToken {
 		let token: String
 		let expiration: Date
@@ -231,12 +234,12 @@ final actor SessionHandler {
 		let waiterID = UUID()
 		if inFlightRefreshTask == nil {
 			lastRefreshResult = nil
-			print(waiterID, "resuming session")
+			Self.logger.debug("Resuming session (waiter: \(waiterID.uuidString, privacy: .public))")
 			inFlightRefreshTask = Task<Void, Error> {
 				try await self.performRefreshAccessToken()
 			}
 		} else {
-			print(waiterID, "waiting for resumption…")
+			Self.logger.debug("Waiting for in-flight session resumption (waiter: \(waiterID.uuidString, privacy: .public))")
 		}
 		
 		try await withTaskCancellationHandler {
@@ -254,7 +257,7 @@ final actor SessionHandler {
 		} onCancel: {
 			Task { await self.cancelWaiter(id: waiterID) }
 		}
-		print(waiterID, "session resumption complete!")
+		Self.logger.debug("Session resumption complete (waiter: \(waiterID.uuidString, privacy: .public))")
 	}
 	
 	private func cancelWaiter(id: UUID) {
@@ -270,10 +273,6 @@ final actor SessionHandler {
 		for continuation in waiters.values {
 			continuation.resume(with: result)
 		}
-	}
-	
-	func markExpired() {
-		session.hasExpired = true
 	}
 	
 	func setReauthBehavior(_ behavior: ValorantClient.ReauthBehavior) async {

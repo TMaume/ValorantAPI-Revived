@@ -61,9 +61,5 @@ public struct ClientLog {
 		public var statusCode: Int? {
 			try? result.get().httpMetadata?.statusCode
 		}
-		
-		var wasCancelled: Bool {
-			ClientLog.isCancelled(result)
-		}
 	}
 }

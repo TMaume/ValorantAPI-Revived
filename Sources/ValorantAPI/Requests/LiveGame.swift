@@ -109,8 +109,6 @@ private struct PickAgentRequest: GetJSONRequest, LiveGameRequest {
 	var agentID: Agent.ID
 	var shouldLock: Bool
 	
-	var inPregame: Bool { true }
-	
 	var path: String {
 		"/pregame/v1/matches/\(matchID)/\(shouldLock ? "lock" : "select")/\(agentID)"
 	}

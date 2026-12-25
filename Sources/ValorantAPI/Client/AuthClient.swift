@@ -40,10 +40,6 @@ struct AuthClient {
 		urlSession.configuration.httpCookieStorage?.removeCookies(since: .distantPast)
 	}
 	
-	func addHeaders(to rawRequest: inout URLRequest) async {
-		rawRequest.headers.authorization = accessToken?.encoded
-	}
-	
 	func send<R: AuthRequest>(_ request: R) async throws -> R.Response {
 		let urlRequest = try URLRequest(url: request.url(relativeTo: BaseURLs.authAPI)) <- {
 			try request.configure(&$0)
