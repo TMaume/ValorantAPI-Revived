@@ -24,9 +24,10 @@ final actor SessionHandler {
 	
 	private var inFlightRefreshTask: Task<Void, Error>?
 	private var lastRefreshResult: Result<Void, Error>?
+	private var sessionRefreshGeneration: UInt64 = 0
 	private var waitingForSession: [UUID: CheckedContinuation<Void, Error>] = [:]
 	private var playerPreferencesAuth: (client: PlayerPreferencesClient, accessToken: AccessToken, entitlementsToken: String)?
-	private var inFlightPlayerPreferencesAuth: [PlayerPreferencesClient: Task<(authorization: String, entitlementsToken: String), Error>] = [:]
+	private var inFlightPlayerPreferencesAuth: [PlayerPreferencesClient: (id: UUID, task: Task<(authorization: String, entitlementsToken: String), Error>)] = [:]
 	private var cachedChatPASToken: CachedPASToken?
 	private var inFlightChatPASToken: (id: UUID, accessToken: String, task: Task<String, Error>)?
 	
@@ -51,34 +52,38 @@ final actor SessionHandler {
 		client: PlayerPreferencesClient = .webUnrestricted,
 		forceRefresh: Bool = false
 	) async throws -> (authorization: String, entitlementsToken: String) {
+		try Task.checkCancellation()
 		if !forceRefresh, let cached = playerPreferencesAuth, cached.client == client, !cached.accessToken.hasExpired {
 			return (cached.accessToken.encoded, cached.entitlementsToken)
 		}
-		if let existing = inFlightPlayerPreferencesAuth[client] {
-			let result = try await existing.value
-			try Task.checkCancellation()
-			return result
+		if !forceRefresh, let existing = inFlightPlayerPreferencesAuth[client] {
+			return try await Self.awaitSharedTask(existing.task)
 		}
 		
+		let requestID = UUID()
 		let task = Task<(authorization: String, entitlementsToken: String), Error> {
-			try await self.fetchPlayerPreferencesAuth(client: client)
+			try await self.fetchPlayerPreferencesAuth(client: client, requestID: requestID)
 		}
-		inFlightPlayerPreferencesAuth[client] = task
-		let result = try await task.value
-		try Task.checkCancellation()
-		return result
+		inFlightPlayerPreferencesAuth[client] = (requestID, task)
+		return try await Self.awaitSharedTask(task)
 	}
 	
 	private func fetchPlayerPreferencesAuth(
-		client: PlayerPreferencesClient
+		client: PlayerPreferencesClient,
+		requestID: UUID
 	) async throws -> (authorization: String, entitlementsToken: String) {
-		defer { inFlightPlayerPreferencesAuth[client] = nil }
+		defer {
+			if inFlightPlayerPreferencesAuth[client]?.id == requestID {
+				inFlightPlayerPreferencesAuth[client] = nil
+			}
+		}
 		
 		if let refreshTask = inFlightRefreshTask {
 			_ = try? await refreshTask.value
 			try Task.checkCancellation()
 		}
 		
+		let startGeneration = sessionRefreshGeneration
 		var authClient = AuthClient()
 		defer { authClient.invalidate() }
 		authClient.setCookies(session.cookies.map(\.httpCookie))
@@ -101,11 +106,12 @@ final actor SessionHandler {
 		authClient.accessToken = token
 		let entitlements = try await authClient.getEntitlementsToken()
 		let updatedCookies = authClient.cookies()
-		if !updatedCookies.isEmpty {
-			session.mergeCookies(updatedCookies.map(Cookie.init))
+		if sessionRefreshGeneration == startGeneration {
+			if !updatedCookies.isEmpty {
+				session.mergeCookies(updatedCookies.map(Cookie.init))
+			}
+			playerPreferencesAuth = (client, token, entitlements)
 		}
-		
-		playerPreferencesAuth = (client, token, entitlements)
 		return (token.encoded, entitlements)
 	}
 	
@@ -134,6 +140,7 @@ final actor SessionHandler {
 	}
 	
 	func getChatPASToken(using cleanStack: Protolayer, forceRefresh: Bool = false) async throws -> String {
+		try Task.checkCancellation()
 		if forceRefresh {
 			cachedChatPASToken = nil
 		}
@@ -146,10 +153,8 @@ final actor SessionHandler {
 			return cached.token
 		}
 		
-		if let existing = inFlightChatPASToken, existing.accessToken == currentToken.token {
-			let result = try await existing.task.value
-			try Task.checkCancellation()
-			return result
+		if !forceRefresh, let existing = inFlightChatPASToken, existing.accessToken == currentToken.token {
+			return try await Self.awaitSharedTask(existing.task)
 		}
 		
 		let requestID = UUID()
@@ -157,9 +162,7 @@ final actor SessionHandler {
 			try await self.fetchChatPASToken(using: cleanStack, requestID: requestID)
 		}
 		inFlightChatPASToken = (requestID, currentToken.token, task)
-		let result = try await task.value
-		try Task.checkCancellation()
-		return result
+		return try await Self.awaitSharedTask(task)
 	}
 	
 	private func fetchChatPASToken(using cleanStack: Protolayer, requestID: UUID) async throws -> String {
@@ -297,16 +300,11 @@ final actor SessionHandler {
 			inFlightRefreshTask = nil
 		}
 		
-		// Serialize with any in-flight player-preferences cookie refresh before snapshotting cookies
-		let pendingPrefs = Array(inFlightPlayerPreferencesAuth.values)
-		for task in pendingPrefs {
-			_ = try? await task.value
-		}
-		
 		do {
 			var refreshed = session
 			try await refreshed.refreshAccessToken(multifactorHandler: multifactorHandler())
 			
+			sessionRefreshGeneration &+= 1
 			session.accessToken = refreshed.accessToken
 			session.entitlementsToken = refreshed.entitlementsToken
 			session.mergeCookies(refreshed.cookies)
@@ -332,6 +330,74 @@ final actor SessionHandler {
 			drainWaiters(result: .failure(failure))
 			throw failure
 		}
+	}
+	/// Awaits a shared background task while unblocking immediately if the caller is cancelled,
+	/// without cancelling the shared task for other concurrent waiters.
+	private static func awaitSharedTask<Value: Sendable>(_ task: Task<Value, Error>) async throws -> Value {
+		try Task.checkCancellation()
+		let waiter = SharedTaskWaiter<Value>()
+		return try await withTaskCancellationHandler {
+			try await withCheckedThrowingContinuation { continuation in
+				if Task.isCancelled {
+					continuation.resume(throwing: CancellationError())
+					return
+				}
+				waiter.register(continuation)
+				Task {
+					let result = await task.result
+					waiter.resume(with: result)
+				}
+			}
+		} onCancel: {
+			waiter.resume(with: .failure(CancellationError()))
+		}
+	}
+}
+
+private final class SharedTaskWaiter<Value: Sendable>: @unchecked Sendable {
+	private let lock = NSLock()
+	private var continuation: CheckedContinuation<Value, Error>?
+	private var pendingResult: Result<Value, Error>?
+	private var isResumed = false
+	
+	func register(_ continuation: CheckedContinuation<Value, Error>) {
+		let immediateResult: Result<Value, Error>?
+		lock.lock()
+		if isResumed {
+			immediateResult = nil
+		} else if let pending = pendingResult {
+			pendingResult = nil
+			isResumed = true
+			immediateResult = pending
+		} else {
+			self.continuation = continuation
+			immediateResult = nil
+		}
+		lock.unlock()
+		
+		if let immediateResult {
+			continuation.resume(with: immediateResult)
+		}
+	}
+	
+	func resume(with result: Result<Value, Error>) {
+		let target: CheckedContinuation<Value, Error>?
+		lock.lock()
+		if isResumed {
+			target = nil
+		} else if let continuation {
+			self.continuation = nil
+			isResumed = true
+			target = continuation
+		} else if pendingResult == nil {
+			pendingResult = result
+			target = nil
+		} else {
+			target = nil
+		}
+		lock.unlock()
+		
+		target?.resume(with: result)
 	}
 }
 

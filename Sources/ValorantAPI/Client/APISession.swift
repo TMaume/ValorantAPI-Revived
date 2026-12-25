@@ -34,7 +34,10 @@ extension Cookie: Codable {
 		let container = try decoder.singleValueContainer()
 		
 		// backwards compatibility with existing cookies, for now
-		if let old = try? container.decode(OldCookie.self), let cookie = old.httpCookie {
+		if let old = try? container.decode(OldCookie.self) {
+			guard let cookie = old.httpCookie else {
+				throw DecodingError.dataCorruptedError(in: container, debugDescription: "invalid legacy cookie data")
+			}
 			self.httpCookie = cookie
 			return
 		}

@@ -36,12 +36,14 @@ public struct ClientLog {
 	}
 	
 	private static func isCancelled(_ result: Protoresult) -> Bool {
-		guard
-			case .failure(let error) = result,
-			let urlError = error as? URLError,
-			urlError.code == .cancelled
-		else { return false }
-		return true
+		guard case .failure(let error) = result else { return false }
+		if error is CancellationError {
+			return true
+		}
+		if let urlError = error as? URLError, urlError.code == .cancelled {
+			return true
+		}
+		return false
 	}
 	
 	private static func cappedBody(_ data: Data) -> Data {

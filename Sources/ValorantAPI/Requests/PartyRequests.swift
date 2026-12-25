@@ -253,6 +253,9 @@ extension ValorantClient {
 		do {
 			try await startSoloExperience()
 		} catch {
+			if error is CancellationError || (error as? APIError)?.recommendsReauthentication == true {
+				throw error
+			}
 			let bestPod = (preferredGamePod?.isEmpty == false ? preferredGamePod : nil)
 				?? customParty.members.first(where: { $0.id == userID })?.pings.min(by: { $0.ping < $1.ping })?.serverID
 				?? customParty.customGameData?.settings.gamePod

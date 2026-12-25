@@ -87,6 +87,7 @@ public struct ValorantClient {
 	}
 	
 	func send<R: ValorantRequest>(_ request: R) async throws -> R.Response {
+		try Task.checkCancellation()
 		let resolvedVersion = await resolveClientVersion()
 		
 		let baseRequest = try request.urlRequest(for: location) <- {
@@ -143,6 +144,7 @@ public struct ValorantClient {
 	}
 	
 	private func retryWithPlayerPreferencesAuth<R: ValorantRequest>(_ request: R) async throws -> R.Response {
+		try Task.checkCancellation()
 		let resolvedVersion = await resolveClientVersion()
 		
 		func makeRequest(auth: (authorization: String, entitlementsToken: String), includeEntitlements: Bool) throws -> URLRequest {
@@ -182,9 +184,15 @@ public struct ValorantClient {
 		}
 		
 		var response = try await sendVariants(with: webAuth)
-		if response.httpMetadata?.statusCode == 403,
-		   let riotClientAuth = try? await sessionHandler.getPlayerPreferencesAuth(client: .riotClient, forceRefresh: true) {
-			response = try await sendVariants(with: riotClientAuth)
+		if response.httpMetadata?.statusCode == 403 {
+			do {
+				let riotClientAuth = try await sessionHandler.getPlayerPreferencesAuth(client: .riotClient, forceRefresh: true)
+				response = try await sendVariants(with: riotClientAuth)
+			} catch {
+				if APISession.isTransientTransportError(error) {
+					throw error
+				}
+			}
 		}
 		
 		let code = response.httpMetadata?.statusCode ?? 0

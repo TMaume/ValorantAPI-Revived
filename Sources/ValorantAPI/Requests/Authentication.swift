@@ -107,6 +107,9 @@ extension AuthClient {
 		do {
 			return try await send(UserInfoRequest()).sub
 		} catch {
+			if error is CancellationError {
+				throw error
+			}
 			if let sub = accessToken?.jwtPayload?["sub"] as? String, let id = User.ID(sub) {
 				return id
 			}
@@ -121,6 +124,9 @@ extension AuthClient {
 			return try Location.location(forRegion: region)
 				??? AuthHandlingError.unknownRegion(region)
 		} catch {
+			if error is CancellationError {
+				throw error
+			}
 			if let pp = token.jwtPayload?["pp"] as? [String: Any],
 			   let c = pp["c"] as? String,
 			   let location = Location.location(forRegion: c) {
@@ -195,7 +201,7 @@ private enum AuthHandlingError: Error, LocalizedError {
 }
 
 public struct AuthenticationError: LocalizedError, Sendable {
-	static var messageOverrides = [
+	static let messageOverrides = [
 		"auth_failure": "Invalid username or password."
 	]
 	

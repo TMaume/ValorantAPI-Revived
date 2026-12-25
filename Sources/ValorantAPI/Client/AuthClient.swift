@@ -3,7 +3,6 @@ import Protoquest
 import HandyOperators
 
 struct AuthClient {
-	let baseURL = BaseURLs.authAPI
 	let urlSession: URLSession
 	private let ownsSession: Bool
 	var accessToken: AccessToken?
